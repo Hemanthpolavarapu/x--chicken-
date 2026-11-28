@@ -35,11 +35,24 @@ export async function POST(request: Request) {
     const body = await request.json();
     const parsed = registerVendorSchema.safeParse(body);
     if (!parsed.success) {
-      throw new ApiError("VALIDATION_ERROR", "Invalid vendor registration input", 400, parsed.error.flatten());
+      throw new ApiError(
+        "VALIDATION_ERROR",
+        parsed.error.issues[0]?.message || "Invalid vendor registration input",
+        400,
+        parsed.error.flatten()
+      );
     }
 
     const input = parsed.data;
     const email = input.email.toLowerCase();
+    const ownerName = input.ownerName?.trim() || email.split("@")[0] || "Vendor Partner";
+    const phone = input.phone?.trim() || "";
+    const storeName = input.storeName?.trim() || `${ownerName} Store`;
+    const addressLine = input.addressLine?.trim() || "Pending Store Address";
+    const city = input.city?.trim() || "Hyderabad";
+    const pincode = input.pincode?.trim() || "500081";
+    const coordinates = input.coordinates ?? { lat: 17.4435, lng: 78.3772 };
+    const fssaiLicense = input.fssaiLicense?.trim() || "PENDING";
 
     const db = await getDatabase();
     await Promise.all([ensureAuthIndexes(db), ensurePhase3Indexes(db)]);
@@ -60,8 +73,8 @@ export async function POST(request: Request) {
     await usersCol.insertOne({
       _id: userId,
       email,
-      name: input.ownerName,
-      phone: input.phone,
+      name: ownerName,
+      phone: phone || undefined,
       passwordHash,
       role: USER_ROLES.VENDOR,
       status: "ACTIVE",
@@ -73,12 +86,12 @@ export async function POST(request: Request) {
     const vendorDoc: VendorDocument = {
       _id: new ObjectId(),
       userId,
-      ownerName: input.ownerName,
+      ownerName,
       email,
-      phone: input.phone,
+      phone,
       approvalStatus: "PENDING",
       gstNumber: input.gstNumber || undefined,
-      fssaiLicense: input.fssaiLicense,
+      fssaiLicense,
       createdAt: now,
       updatedAt: now,
     };
@@ -87,16 +100,16 @@ export async function POST(request: Request) {
     const storeDoc: StoreDocument = {
       _id: new ObjectId(),
       vendorId: vendorDoc._id!,
-      storeName: input.storeName,
-      addressLine: input.addressLine,
-      city: input.city,
-      pincode: input.pincode,
+      storeName,
+      addressLine,
+      city,
+      pincode,
       location: {
         type: "Point",
-        coordinates: [input.coordinates.lng, input.coordinates.lat],
+        coordinates: [coordinates.lng, coordinates.lat],
       },
-      serviceRadiusKm: input.serviceRadiusKm,
-      contactPhone: input.contactPhone || input.phone,
+      serviceRadiusKm: input.serviceRadiusKm ?? 10,
+      contactPhone: input.contactPhone || phone,
       isOpen: false,
       isOnline: false,
       activeOrderCount: 0,
@@ -124,8 +137,8 @@ export async function POST(request: Request) {
         user: {
           id: userId.toHexString(),
           email,
-          name: input.ownerName,
-          phone: input.phone,
+          name: ownerName,
+          phone: phone || undefined,
           role: USER_ROLES.VENDOR,
           status: "ACTIVE" as const,
           createdAt: now.toISOString(),

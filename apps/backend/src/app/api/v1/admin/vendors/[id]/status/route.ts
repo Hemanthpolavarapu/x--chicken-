@@ -10,7 +10,7 @@ import { ApiError, apiSuccess, handleApiError } from "@/lib/apiResponse";
 import { requireRole } from "@/middleware/auth";
 import { applyCorsHeaders, assertTrustedOrigin, handleCorsPreflight } from "@/middleware/cors";
 import { createNotification } from "@/modules/notifications/service";
-import { toVendorDTO } from "@/modules/vendor/service";
+import { invalidateVendorStoreCache, toVendorDTO } from "@/modules/vendor/service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -58,6 +58,7 @@ export async function PATCH(
     if (!updated) {
       throw new ApiError("NOT_FOUND", "Vendor not found.", 404);
     }
+    invalidateVendorStoreCache(updated.userId.toHexString());
 
     if (parsed.data.approvalStatus !== "APPROVED") {
       await storesCol.updateOne(

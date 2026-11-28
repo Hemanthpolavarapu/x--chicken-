@@ -13,6 +13,7 @@ import {
 } from "@/database/phase3Collections";
 import { ApiError } from "@/lib/apiResponse";
 import { createNotification, recordOrderEvent } from "@/modules/notifications/service";
+import { invalidateVendorStoreCache } from "@/modules/vendor/service";
 
 interface CandidateStoreResult extends StoreDocument {
   distanceMeters: number;
@@ -43,28 +44,52 @@ export function toVendorOfferDTO(
   };
 }
 
-async function storeHasInventoryForOrder(
-  storeId: ObjectId,
+async function findFirstCandidateWithInventory(
+  candidates: CandidateStoreResult[],
   order: OrderDocument
-): Promise<boolean> {
+): Promise<CandidateStoreResult | null> {
+  if (candidates.length === 0) return null;
   const db = await getDatabase();
   const invCol = db.collection<InventoryDocument>(PHASE3_COLLECTIONS.INVENTORY);
+
+  // Single batched query for all candidate stores & ordered products (eliminates N+1 queries)
+  const storeIds = candidates.map((c) => c._id!);
+  const productIds = Array.from(new Set(order.items.map((i) => i.productId)));
   const invDocs = await invCol
     .find({
-      storeId,
-      productId: { $in: order.items.map((i) => i.productId) },
+      storeId: { $in: storeIds },
+      productId: { $in: productIds },
+      isAvailable: true,
     })
     .toArray();
 
-  for (const item of order.items) {
-    const match = invDocs.find(
-      (d) => d.productId === item.productId && d.variantId === item.variantId
-    );
-    if (!match || !match.isAvailable || match.stockQty - match.reservedQty < item.quantity) {
-      return false;
+  // O(1) nested HashMap: storeId -> ("productId:variantId" -> InventoryDocument)
+  const storeInvMap = new Map<string, Map<string, InventoryDocument>>();
+  for (const doc of invDocs) {
+    const sKey = doc.storeId.toHexString();
+    let skuMap = storeInvMap.get(sKey);
+    if (!skuMap) {
+      skuMap = new Map<string, InventoryDocument>();
+      storeInvMap.set(sKey, skuMap);
     }
+    skuMap.set(`${doc.productId}:${doc.variantId}`, doc);
   }
-  return true;
+
+  for (const candidate of candidates) {
+    const skuMap = storeInvMap.get(candidate._id!.toHexString());
+    if (!skuMap) continue;
+    let canFulfill = true;
+    for (const item of order.items) {
+      const match = skuMap.get(`${item.productId}:${item.variantId}`);
+      if (!match || match.stockQty - match.reservedQty < item.quantity) {
+        canFulfill = false;
+        break;
+      }
+    }
+    if (canFulfill) return candidate;
+  }
+
+  return null;
 }
 
 export async function findNextEligibleVendor(
@@ -124,18 +149,13 @@ export async function findNextEligibleVendor(
     ])
     .toArray();
 
-  for (const candidate of candidates) {
-    const canFulfill = await storeHasInventoryForOrder(candidate._id!, order);
-    if (canFulfill) {
-      return {
-        vendor: candidate.vendorDoc,
-        store: candidate,
-        distanceKm: candidate.distanceMeters / 1000,
-      };
-    }
-  }
-
-  return null;
+  const matched = await findFirstCandidateWithInventory(candidates, order);
+  if (!matched) return null;
+  return {
+    vendor: matched.vendorDoc,
+    store: matched,
+    distanceKm: matched.distanceMeters / 1000,
+  };
 }
 
 export async function startOrAdvanceDispatch(orderId: ObjectId): Promise<void> {
@@ -302,7 +322,15 @@ export async function startOrAdvanceDispatch(orderId: ObjectId): Promise<void> {
   ]);
 }
 
-export async function expireStaleOffers(): Promise<number> {
+let lastOfferSweepAt = 0;
+
+export async function expireStaleOffers(force = false): Promise<number> {
+  const nowMs = Date.now();
+  if (!force && nowMs - lastOfferSweepAt < 3000) {
+    return 0;
+  }
+  lastOfferSweepAt = nowMs;
+
   const db = await getDatabase();
   await ensurePhase3Indexes(db);
   const offersCol = db.collection<VendorOrderOfferDocument>(PHASE3_COLLECTIONS.VENDOR_ORDER_OFFERS);
@@ -411,6 +439,7 @@ export async function acceptVendorOffer(input: {
     await startOrAdvanceDispatch(claimedOffer.orderId);
     throw new ApiError("CONFLICT", "Your store is currently at maximum concurrent order capacity.", 409);
   }
+  invalidateVendorStoreCache(input.vendor.userId.toHexString());
 
   const assignedOrder = await ordersCol.findOneAndUpdate(
     {

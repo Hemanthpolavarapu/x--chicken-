@@ -10,7 +10,7 @@ import type {
   VendorOfferDTO,
   VendorOrderDTO,
 } from "@x-chicken/shared";
-import { apiRequest, getApiBaseUrl } from "@/lib/apiClient";
+import { apiRequest, ApiClientError, getApiBaseUrl } from "@/lib/apiClient";
 import { PRODUCTS } from "@/data/products";
 import {
   LayoutDashboard,
@@ -33,6 +33,8 @@ import {
   AlertCircle,
   Clock,
   RefreshCw,
+  Search,
+  Copy,
 } from "lucide-react";
 
 interface VendorOrdersResponse {
@@ -106,6 +108,7 @@ export default function VendorDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [productSearch, setProductSearch] = useState("");
 
   const productImages = useMemo(
     () => new Map(PRODUCTS.map((p) => [p.id, p.image])),
@@ -166,8 +169,31 @@ export default function VendorDashboardPage() {
       setNotifications(notifRes.notifications);
       setUnreadCount(notifRes.unreadCount);
       setLoading(false);
-    } catch {
-      router.replace("/vendor/login");
+    } catch (err) {
+      if (err instanceof ApiClientError && err.status === 401) {
+        router.replace("/vendor/login");
+      } else {
+        setLoading(false);
+        showNotice("Temporary connection issue. Staying signed in — retrying shortly.", true);
+      }
+    }
+  }, [router]);
+
+  const refreshOrdersOnly = useCallback(async () => {
+    try {
+      const [ordRes, notifRes] = await Promise.all([
+        apiRequest<VendorOrdersResponse>("/api/v1/vendor/orders"),
+        apiRequest<{ notifications: NotificationDTO[]; unreadCount: number }>(
+          "/api/v1/vendor/notifications"
+        ),
+      ]);
+      setOrdersData(ordRes);
+      setNotifications(notifRes.notifications);
+      setUnreadCount(notifRes.unreadCount);
+    } catch (err) {
+      if (err instanceof ApiClientError && err.status === 401) {
+        router.replace("/vendor/login");
+      }
     }
   }, [router]);
 
@@ -183,8 +209,8 @@ export default function VendorDashboardPage() {
   useEffect(() => {
     if (!user) return;
     const pollTimer = setInterval(() => {
-      loadDashboardData();
-    }, 5000);
+      refreshOrdersOnly();
+    }, 30000);
     const streamUrl = `${getApiBaseUrl()}/api/v1/vendor/notifications/stream`;
     const eventSource = new EventSource(streamUrl, { withCredentials: true });
 
@@ -196,7 +222,7 @@ export default function VendorDashboardPage() {
           return [notif, ...prev];
         });
         setUnreadCount((c) => c + 1);
-        loadDashboardData();
+        refreshOrdersOnly();
       } catch {
         // ignore parse errors
       }
@@ -206,7 +232,7 @@ export default function VendorDashboardPage() {
       clearInterval(pollTimer);
       eventSource.close();
     };
-  }, [user, loadDashboardData]);
+  }, [user, refreshOrdersOnly]);
 
   const preparingOrders = useMemo(
     () =>
@@ -250,15 +276,20 @@ export default function VendorDashboardPage() {
     return list.find((o) => o.id === selectedItemId) || list[0] || null;
   }, [activeTab, preparingOrders, readyOrders, completedOrders, selectedItemId]);
 
-  const handleToggleStoreStatus = async (field: "isOnline" | "isOpen", value: boolean) => {
+  const handleToggleOnline = async (nextOnline: boolean) => {
+    const prevStore = store;
+    if (store) {
+      setStore({ ...store, isOnline: nextOnline, isOpen: nextOnline });
+    }
     try {
       const res = await apiRequest<{ vendor: VendorDTO; store: StoreDTO }>("/api/v1/vendor/store", {
         method: "PATCH",
-        body: JSON.stringify({ [field]: value }),
+        body: JSON.stringify({ isOnline: nextOnline, isOpen: nextOnline }),
       });
       setStore(res.store);
-      showNotice(`Store ${field === "isOnline" ? "Online status" : "Open status"} updated.`);
+      showNotice(`Store is now ${nextOnline ? "Online" : "Offline"}.`);
     } catch (err) {
+      setStore(prevStore);
       showNotice(err instanceof Error ? err.message : "Failed to update store status.", true);
     }
   };
@@ -290,27 +321,53 @@ export default function VendorDashboardPage() {
 
   const handleAcceptOffer = async (offerId: string) => {
     try {
-      await apiRequest(`/api/v1/vendor/offers/${offerId}/accept`, { method: "POST" });
+      const res = await apiRequest<{ order: VendorOrderDTO }>(
+        `/api/v1/vendor/offers/${offerId}/accept`,
+        { method: "POST" }
+      );
+      setOrdersData((prev) => {
+        if (!prev) return prev;
+        const remainingOffers = prev.incomingOffers.filter((o) => o.id !== offerId);
+        return {
+          ...prev,
+          incomingOffers: remainingOffers,
+          activeOrders: [res.order, ...prev.activeOrders],
+          metrics: {
+            ...prev.metrics,
+            incomingCount: remainingOffers.length,
+            activeCount: prev.metrics.activeCount + 1,
+          },
+        };
+      });
       showNotice("Order accepted! Moved to Preparing.");
-      await loadDashboardData();
       setActiveTab("preparing");
-      setSelectedItemId(null);
+      setSelectedItemId(res.order.id);
     } catch (err) {
       showNotice(err instanceof Error ? err.message : "Could not accept offer.", true);
-      await loadDashboardData();
+      refreshOrdersOnly();
     }
   };
 
   const handleRejectOffer = async (offerId: string) => {
+    const prevOrders = ordersData;
+    setOrdersData((prev) => {
+      if (!prev) return prev;
+      const remainingOffers = prev.incomingOffers.filter((o) => o.id !== offerId);
+      return {
+        ...prev,
+        incomingOffers: remainingOffers,
+        metrics: { ...prev.metrics, incomingCount: remainingOffers.length },
+      };
+    });
+    setSelectedItemId(null);
     try {
       await apiRequest(`/api/v1/vendor/offers/${offerId}/reject`, {
         method: "POST",
         body: JSON.stringify({ reason: "Declined from vendor dashboard" }),
       });
       showNotice("Offer declined. Dispatching to next nearest vendor.");
-      setSelectedItemId(null);
-      await loadDashboardData();
     } catch (err) {
+      setOrdersData(prevOrders);
       showNotice(err instanceof Error ? err.message : "Could not reject offer.", true);
     }
   };
@@ -320,31 +377,64 @@ export default function VendorDashboardPage() {
     status: "PREPARING" | "READY_FOR_PICKUP" | "OUT_FOR_DELIVERY" | "DELIVERED"
   ) => {
     try {
-      await apiRequest(`/api/v1/vendor/orders/${orderId}/status`, {
-        method: "PATCH",
-        body: JSON.stringify({ status }),
+      const res = await apiRequest<{ order: VendorOrderDTO }>(
+        `/api/v1/vendor/orders/${orderId}/status`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ status }),
+        }
+      );
+      setOrdersData((prev) => {
+        if (!prev) return prev;
+        if (status === "DELIVERED") {
+          const nextActive = prev.activeOrders.filter((o) => o.id !== orderId);
+          return {
+            ...prev,
+            activeOrders: nextActive,
+            completedOrders: [res.order, ...prev.completedOrders],
+            metrics: {
+              ...prev.metrics,
+              activeCount: nextActive.length,
+              deliveredCount: prev.metrics.deliveredCount + 1,
+              totalRevenue: prev.metrics.totalRevenue + res.order.totalAmount,
+            },
+          };
+        }
+        return {
+          ...prev,
+          activeOrders: prev.activeOrders.map((o) => (o.id === orderId ? res.order : o)),
+        };
       });
       showNotice(`Order marked as ${status.replace(/_/g, " ")}.`);
-      await loadDashboardData();
     } catch (err) {
       showNotice(err instanceof Error ? err.message : "Failed to update order status.", true);
     }
   };
 
   const handleUpdateInventory = async (item: InventoryItem, nextQty: number, nextAvail: boolean) => {
+    const clampedQty = Math.max(0, nextQty);
+    const effectiveAvail = nextAvail && clampedQty > 0;
+    const prevInventory = inventory;
+    setInventory((prev) =>
+      prev.map((row) =>
+        row.id === item.id
+          ? { ...row, stockQty: clampedQty, isAvailable: effectiveAvail }
+          : row
+      )
+    );
     try {
       await apiRequest("/api/v1/vendor/inventory", {
         method: "PATCH",
         body: JSON.stringify({
           productId: item.productId,
           variantId: item.variantId,
-          stockQty: Math.max(0, nextQty),
+          stockQty: clampedQty,
           isAvailable: nextAvail,
         }),
       });
       showNotice(`Updated ${item.productName} (${item.variantLabel}).`);
-      await loadDashboardData();
     } catch (err) {
+      setInventory(prevInventory);
       showNotice(err instanceof Error ? err.message : "Failed to update inventory.", true);
     }
   };
@@ -476,7 +566,7 @@ export default function VendorDashboardPage() {
             <div className="flex items-center justify-between">
               <span className="text-rose-200 font-semibold">Store State</span>
               <span className="font-bold">
-                {store.isOnline && store.isOpen ? "Online & Open" : "Offline / Closed"}
+                {store.isOnline ? "Online" : "Offline"}
               </span>
             </div>
           </div>
@@ -514,26 +604,15 @@ export default function VendorDashboardPage() {
 
           <div className="flex flex-wrap items-center gap-2.5">
             <button
-              onClick={() => handleToggleStoreStatus("isOnline", !store.isOnline)}
-              className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition-colors ${
+              onClick={() => handleToggleOnline(!store.isOnline)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition-colors ${
                 store.isOnline
-                  ? "bg-emerald-600 text-white border-emerald-600"
-                  : "bg-white text-gray-700 border-gray-200"
+                  ? "bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700"
+                  : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50"
               }`}
             >
               <Power className="w-3.5 h-3.5" />
               <span>{store.isOnline ? "Online" : "Offline"}</span>
-            </button>
-
-            <button
-              onClick={() => handleToggleStoreStatus("isOpen", !store.isOpen)}
-              className={`px-3 py-2 rounded-xl text-xs font-bold cursor-pointer border transition-colors ${
-                store.isOpen
-                  ? "bg-gray-900 text-white border-gray-900"
-                  : "bg-white text-gray-700 border-gray-200"
-              }`}
-            >
-              {store.isOpen ? "Open" : "Closed"}
             </button>
 
             <button
@@ -1043,44 +1122,154 @@ export default function VendorDashboardPage() {
 
           {/* SECTION 2: PRODUCTS */}
           {activeNav === "products" && (
-            <div className="bg-white rounded-2xl border border-gray-200 p-6 space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="font-black text-base">Store Product Catalog ({inventory.length})</h2>
-              </div>
-              {inventory.length === 0 ? (
-                <p className="text-xs text-gray-500 py-8 text-center">No catalog products found.</p>
-              ) : (
-                <div className="divide-y divide-gray-100">
-                  {inventory.map((item) => (
-                    <div
-                      key={item.id}
-                      className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
-                    >
-                      <div>
-                        <p className="font-bold text-gray-900">
-                          {item.productName}{" "}
-                          <span className="text-gray-500 font-normal">({item.variantLabel})</span>
-                        </p>
-                        <p className="text-gray-500">
-                          Category: {item.category} • Price: ₹{item.priceOverride ?? item.basePrice}
-                        </p>
-                      </div>
-                      <button
-                        onClick={() =>
-                          handleUpdateInventory(item, item.stockQty, !item.isAvailable)
-                        }
-                        className={`px-3.5 py-1.5 rounded-xl font-bold cursor-pointer ${
-                          item.isAvailable
-                            ? "bg-emerald-100 text-emerald-800"
-                            : "bg-red-100 text-red-700"
-                        }`}
-                      >
-                        {item.isAvailable ? "Available" : "Unavailable"}
-                      </button>
-                    </div>
-                  ))}
+            <div className="bg-white rounded-2xl border border-gray-200 p-5 sm:p-6 space-y-5 shadow-2xs">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-black text-base text-gray-900">Products Management</h2>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    Total Items: {inventory.length}
+                  </p>
                 </div>
-              )}
+
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={productSearch}
+                    onChange={(e) => setProductSearch(e.target.value)}
+                    placeholder="Search product by name or ID..."
+                    className="pl-8 pr-3 py-2 rounded-xl border border-gray-200 bg-[#F7F8FA] text-xs w-56 sm:w-64 focus:outline-none focus:border-[#D11243]"
+                  />
+                </div>
+              </div>
+
+              {(() => {
+                const pq = productSearch.trim().toLowerCase();
+                const list = inventory.filter(
+                  (item) =>
+                    !pq ||
+                    item.productName.toLowerCase().includes(pq) ||
+                    item.productId.toLowerCase().includes(pq) ||
+                    item.category.toLowerCase().includes(pq)
+                );
+                if (list.length === 0) {
+                  return (
+                    <p className="text-xs text-gray-500 py-10 text-center">
+                      No catalog products found.
+                    </p>
+                  );
+                }
+                return (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="text-[11px] font-bold uppercase tracking-wider text-gray-400 border-b border-gray-100">
+                          <th className="py-3 pr-4">Product</th>
+                          <th className="py-3 pr-4">Category</th>
+                          <th className="py-3 pr-4">Cut / Weight</th>
+                          <th className="py-3 pr-4">Price</th>
+                          <th className="py-3 pr-4">Stock</th>
+                          <th className="py-3 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100">
+                        {list.map((item) => {
+                          const imgSrc =
+                            productImages.get(item.productId) || "/images/products/prod-2.jpg";
+                          return (
+                            <tr key={item.id} className="hover:bg-gray-50/70">
+                              <td className="py-3 pr-4">
+                                <div className="flex items-center gap-3">
+                                  <img
+                                    src={imgSrc}
+                                    alt={item.productName}
+                                    className="w-10 h-10 rounded-lg object-cover border border-gray-200 shrink-0"
+                                  />
+                                  <div className="min-w-0">
+                                    <p className="font-bold text-gray-900 truncate max-w-[210px]">
+                                      {item.productName}
+                                    </p>
+                                    <p className="text-[11px] text-gray-400 truncate max-w-[210px]">
+                                      {item.productId} | {item.variantLabel}
+                                    </p>
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="py-3 pr-4 font-semibold text-gray-700">
+                                {item.category}
+                              </td>
+                              <td className="py-3 pr-4 font-semibold text-gray-700">
+                                {item.variantLabel}
+                              </td>
+                              <td className="py-3 pr-4 font-black text-gray-900">
+                                ₹{(item.priceOverride ?? item.basePrice).toLocaleString("en-IN")}
+                              </td>
+                              <td className="py-3 pr-4">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleUpdateInventory(
+                                      item,
+                                      item.stockQty,
+                                      !item.isAvailable
+                                    )
+                                  }
+                                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold cursor-pointer ${
+                                    item.isAvailable
+                                      ? "bg-emerald-50 text-emerald-700"
+                                      : "bg-red-50 text-red-700"
+                                  }`}
+                                >
+                                  {item.isAvailable ? "In Stock" : "Out of Stock"}
+                                </button>
+                                <span className="ml-2 text-[11px] text-gray-400">
+                                  ({item.stockQty})
+                                </span>
+                              </td>
+                              <td className="py-3 text-right">
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      navigator.clipboard?.writeText(item.productId);
+                                      showNotice(`Copied ${item.productId}`);
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg border border-gray-200 hover:bg-gray-100 text-amber-700 font-bold inline-flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Copy className="w-3 h-3" /> Copy
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleUpdateInventory(
+                                        item,
+                                        Math.max(0, item.stockQty - 5),
+                                        item.isAvailable
+                                      )
+                                    }
+                                    className="px-2 py-1 rounded-lg border border-gray-200 hover:bg-gray-100 font-bold cursor-pointer"
+                                  >
+                                    -5
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleUpdateInventory(item, item.stockQty + 5, true)
+                                    }
+                                    className="px-2 py-1 rounded-lg border border-gray-200 hover:bg-gray-100 font-bold cursor-pointer"
+                                  >
+                                    +5
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              })()}
             </div>
           )}
 

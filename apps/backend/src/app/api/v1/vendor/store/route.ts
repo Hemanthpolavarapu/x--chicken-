@@ -6,6 +6,7 @@ import { requireRole } from "@/middleware/auth";
 import { applyCorsHeaders, assertTrustedOrigin, handleCorsPreflight } from "@/middleware/cors";
 import {
   getVendorAndStoreByUserId,
+  invalidateVendorStoreCache,
   toStoreDTO,
   toVendorDTO,
 } from "@/modules/vendor/service";
@@ -86,6 +87,7 @@ export async function PATCH(request: Request) {
       { $set: updates },
       { returnDocument: "after" }
     );
+    invalidateVendorStoreCache(auth.user._id!.toHexString());
 
     return applyCorsHeaders(
       request,

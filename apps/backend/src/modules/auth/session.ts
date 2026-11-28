@@ -12,9 +12,9 @@ export const COOKIE_NAMES = {
 } as const;
 
 const SESSION_TTL_MS = {
-  CUSTOMER: 7 * 24 * 60 * 60 * 1000, // 7 days
-  ADMIN: 12 * 60 * 60 * 1000, // 12 hours
-  VENDOR: 24 * 60 * 60 * 1000, // 24 hours
+  CUSTOMER: 30 * 24 * 60 * 60 * 1000, // 30 days
+  ADMIN: 7 * 24 * 60 * 60 * 1000, // 7 days
+  VENDOR: 30 * 24 * 60 * 60 * 1000, // 30 days
 } as const;
 
 export type SessionScope = "ADMIN" | "CUSTOMER" | "VENDOR";
@@ -112,6 +112,18 @@ export async function validateSession(
   const users = await getCollection<UserDocument>(COLLECTIONS.USERS);
   const user = await users.findOne({ _id: session.userId });
   if (!user || user.status !== "ACTIVE") return null;
+
+  // Sliding session renewal: extend expiry in background if less than 50% TTL remains
+  const ttl = SESSION_TTL_MS[expectedScope];
+  const remaining = session.expiresAt.getTime() - Date.now();
+  if (remaining < ttl * 0.5) {
+    sessions
+      .updateOne(
+        { _id: session._id },
+        { $set: { expiresAt: new Date(Date.now() + ttl) } }
+      )
+      .catch(() => {});
+  }
 
   return { user, session };
 }

@@ -7,7 +7,7 @@ import { requireRole } from "@/middleware/auth";
 import { applyCorsHeaders, assertTrustedOrigin, handleCorsPreflight } from "@/middleware/cors";
 import { createNotification, recordOrderEvent } from "@/modules/notifications/service";
 import { toVendorOrderDTO } from "@/modules/orders/service";
-import { getVendorAndStoreByUserId } from "@/modules/vendor/service";
+import { getVendorAndStoreByUserId, invalidateVendorStoreCache } from "@/modules/vendor/service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -83,6 +83,7 @@ export async function PATCH(
         { _id: data.store._id!, activeOrderCount: { $gt: 0 } },
         { $inc: { activeOrderCount: -1 }, $set: { updatedAt: now } }
       );
+      invalidateVendorStoreCache(auth.user._id!.toHexString());
     }
 
     await Promise.all([

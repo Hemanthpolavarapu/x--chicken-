@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiRequest } from "@/lib/apiClient";
-import { Store, ArrowRight, AlertCircle, MapPin } from "lucide-react";
+import { Store, ArrowRight, AlertCircle } from "lucide-react";
 
 export default function VendorRegisterPage() {
   const router = useRouter();
@@ -15,11 +15,8 @@ export default function VendorRegisterPage() {
     password: "",
     storeName: "",
     addressLine: "",
-    city: "Hyderabad",
-    pincode: "500081",
-    lat: "17.4435",
-    lng: "78.3772",
-    serviceRadiusKm: "10",
+    city: "",
+    pincode: "",
     fssaiLicense: "",
     gstNumber: "",
   });
@@ -28,17 +25,6 @@ export default function VendorRegisterPage() {
 
   const handleChange = (field: string, value: string) => {
     setForm((prev) => ({ ...prev, [field]: value }));
-  };
-
-  const handleUseBrowserLocation = () => {
-    if (!navigator.geolocation) return;
-    navigator.geolocation.getCurrentPosition((pos) => {
-      setForm((prev) => ({
-        ...prev,
-        lat: pos.coords.latitude.toFixed(6),
-        lng: pos.coords.longitude.toFixed(6),
-      }));
-    });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -57,11 +43,6 @@ export default function VendorRegisterPage() {
           addressLine: form.addressLine,
           city: form.city,
           pincode: form.pincode,
-          coordinates: {
-            lat: Number(form.lat),
-            lng: Number(form.lng),
-          },
-          serviceRadiusKm: Number(form.serviceRadiusKm),
           fssaiLicense: form.fssaiLicense,
           gstNumber: form.gstNumber,
         }),
@@ -100,7 +81,6 @@ export default function VendorRegisterPage() {
           <div>
             <label className="block text-xs font-bold text-gray-700 mb-1">Owner Full Name</label>
             <input
-              required
               value={form.ownerName}
               onChange={(e) => handleChange("ownerName", e.target.value)}
               className="w-full px-3 py-2 text-sm rounded-xl border border-gray-200 focus:ring-2 focus:ring-[#D11243] focus:outline-none"
@@ -111,16 +91,18 @@ export default function VendorRegisterPage() {
           <div>
             <label className="block text-xs font-bold text-gray-700 mb-1">Mobile Number</label>
             <input
-              required
+              maxLength={10}
               value={form.phone}
-              onChange={(e) => handleChange("phone", e.target.value)}
+              onChange={(e) => handleChange("phone", e.target.value.replace(/\D/g, ""))}
               className="w-full px-3 py-2 text-sm rounded-xl border border-gray-200 focus:ring-2 focus:ring-[#D11243] focus:outline-none"
               placeholder="9876543210"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-gray-700 mb-1">Business Email</label>
+            <label className="block text-xs font-bold text-gray-700 mb-1">
+              Business Email <span className="text-[#D11243]">*</span>
+            </label>
             <input
               type="email"
               required
@@ -132,7 +114,9 @@ export default function VendorRegisterPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-gray-700 mb-1">Password</label>
+            <label className="block text-xs font-bold text-gray-700 mb-1">
+              Password <span className="text-[#D11243]">*</span>
+            </label>
             <input
               type="password"
               required
@@ -146,7 +130,6 @@ export default function VendorRegisterPage() {
           <div className="sm:col-span-2">
             <label className="block text-xs font-bold text-gray-700 mb-1">Store Name</label>
             <input
-              required
               value={form.storeName}
               onChange={(e) => handleChange("storeName", e.target.value)}
               className="w-full px-3 py-2 text-sm rounded-xl border border-gray-200 focus:ring-2 focus:ring-[#D11243] focus:outline-none"
@@ -157,7 +140,6 @@ export default function VendorRegisterPage() {
           <div className="sm:col-span-2">
             <label className="block text-xs font-bold text-gray-700 mb-1">Store Address</label>
             <input
-              required
               value={form.addressLine}
               onChange={(e) => handleChange("addressLine", e.target.value)}
               className="w-full px-3 py-2 text-sm rounded-xl border border-gray-200 focus:ring-2 focus:ring-[#D11243] focus:outline-none"
@@ -168,72 +150,27 @@ export default function VendorRegisterPage() {
           <div>
             <label className="block text-xs font-bold text-gray-700 mb-1">City</label>
             <input
-              required
               value={form.city}
               onChange={(e) => handleChange("city", e.target.value)}
               className="w-full px-3 py-2 text-sm rounded-xl border border-gray-200 focus:ring-2 focus:ring-[#D11243] focus:outline-none"
+              placeholder="Hyderabad"
             />
           </div>
 
           <div>
             <label className="block text-xs font-bold text-gray-700 mb-1">Pincode</label>
             <input
-              required
+              maxLength={6}
               value={form.pincode}
-              onChange={(e) => handleChange("pincode", e.target.value)}
+              onChange={(e) => handleChange("pincode", e.target.value.replace(/\D/g, ""))}
               className="w-full px-3 py-2 text-sm rounded-xl border border-gray-200 focus:ring-2 focus:ring-[#D11243] focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-gray-700 mb-1">Latitude</label>
-            <input
-              required
-              value={form.lat}
-              onChange={(e) => handleChange("lat", e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-xl border border-gray-200 focus:ring-2 focus:ring-[#D11243] focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-gray-700 mb-1">Longitude</label>
-            <div className="flex gap-2">
-              <input
-                required
-                value={form.lng}
-                onChange={(e) => handleChange("lng", e.target.value)}
-                className="w-full px-3 py-2 text-sm rounded-xl border border-gray-200 focus:ring-2 focus:ring-[#D11243] focus:outline-none"
-              />
-              <button
-                type="button"
-                onClick={handleUseBrowserLocation}
-                className="px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold shrink-0 flex items-center gap-1 cursor-pointer"
-                title="Use current GPS"
-              >
-                <MapPin className="w-3.5 h-3.5" /> GPS
-              </button>
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-gray-700 mb-1">
-              Service Radius (km)
-            </label>
-            <input
-              type="number"
-              min={1}
-              max={50}
-              required
-              value={form.serviceRadiusKm}
-              onChange={(e) => handleChange("serviceRadiusKm", e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-xl border border-gray-200 focus:ring-2 focus:ring-[#D11243] focus:outline-none"
+              placeholder="500081"
             />
           </div>
 
           <div>
             <label className="block text-xs font-bold text-gray-700 mb-1">FSSAI License No.</label>
             <input
-              required
               value={form.fssaiLicense}
               onChange={(e) => handleChange("fssaiLicense", e.target.value)}
               className="w-full px-3 py-2 text-sm rounded-xl border border-gray-200 focus:ring-2 focus:ring-[#D11243] focus:outline-none"
@@ -241,7 +178,7 @@ export default function VendorRegisterPage() {
             />
           </div>
 
-          <div className="sm:col-span-2">
+          <div>
             <label className="block text-xs font-bold text-gray-700 mb-1">
               GST Number (Optional)
             </label>

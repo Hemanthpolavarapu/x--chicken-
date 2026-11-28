@@ -6,7 +6,10 @@ import {
   ProductDocument,
 } from "@/database/phase3Collections";
 import { ApiError } from "@/lib/apiResponse";
+import { LRUCache } from "@/lib/cache";
 import { ensureCanonicalProductsSeeded } from "@/modules/catalog/productsCatalog";
+
+const productLookupCache = new LRUCache<string, ProductDocument>(200, 60_000);
 
 export const FREE_DELIVERY_THRESHOLD = 299;
 export const STANDARD_DELIVERY_FEE = 29;
@@ -75,13 +78,26 @@ export async function calculateOrderPricing(input: CreateOrderInput): Promise<{
   totalAmount: number;
 }> {
   await ensureCanonicalProductsSeeded();
-  const productCol = await getCollection<ProductDocument>(PHASE3_COLLECTIONS.PRODUCTS);
-
   const productIds = Array.from(new Set(input.items.map((i) => i.productId)));
-  const products = await productCol
-    .find({ productId: { $in: productIds }, isActive: true })
-    .toArray();
-  const productMap = new Map(products.map((p) => [p.productId, p]));
+  const productMap = new Map<string, ProductDocument>();
+  const missingIds: string[] = [];
+
+  for (const pid of productIds) {
+    const cached = productLookupCache.get(pid);
+    if (cached) productMap.set(pid, cached);
+    else missingIds.push(pid);
+  }
+
+  if (missingIds.length > 0) {
+    const productCol = await getCollection<ProductDocument>(PHASE3_COLLECTIONS.PRODUCTS);
+    const fetched = await productCol
+      .find({ productId: { $in: missingIds }, isActive: true })
+      .toArray();
+    for (const p of fetched) {
+      productLookupCache.set(p.productId, p);
+      productMap.set(p.productId, p);
+    }
+  }
 
   const resolvedItems: OrderItemDTO[] = [];
   let subtotal = 0;

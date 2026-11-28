@@ -35,14 +35,21 @@ export async function GET(request: Request) {
     const ordersCol = await getCollection<OrderDocument>(PHASE3_COLLECTIONS.ORDERS);
 
     const now = new Date();
-    const pendingOffers = await offersCol
-      .find({
-        vendorId: data.vendor._id!,
-        status: "OFFERED",
-        expiresAt: { $gt: now },
-      })
-      .sort({ offeredAt: -1 })
-      .toArray();
+    const [pendingOffers, assignedOrders] = await Promise.all([
+      offersCol
+        .find({
+          vendorId: data.vendor._id!,
+          status: "OFFERED",
+          expiresAt: { $gt: now },
+        })
+        .sort({ offeredAt: -1 })
+        .toArray(),
+      ordersCol
+        .find({ vendorId: data.vendor._id! })
+        .sort({ createdAt: -1 })
+        .limit(100)
+        .toArray(),
+    ]);
 
     const offerOrderIds = pendingOffers.map((o) => o.orderId);
     const offerOrders =
@@ -58,12 +65,6 @@ export async function GET(request: Request) {
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
 
-    const assignedOrders = await ordersCol
-      .find({ vendorId: data.vendor._id! })
-      .sort({ createdAt: -1 })
-      .limit(100)
-      .toArray();
-
     const activeStatuses = new Set([
       "ASSIGNED",
       "PREPARING",
@@ -71,16 +72,23 @@ export async function GET(request: Request) {
       "OUT_FOR_DELIVERY",
     ]);
 
-    const activeOrders = assignedOrders
-      .filter((o) => activeStatuses.has(o.status))
-      .map(toVendorOrderDTO);
-    const completedOrders = assignedOrders
-      .filter((o) => o.status === "DELIVERED" || o.status === "CANCELLED")
-      .map(toVendorOrderDTO);
+    const activeOrders: ReturnType<typeof toVendorOrderDTO>[] = [];
+    const completedOrders: ReturnType<typeof toVendorOrderDTO>[] = [];
+    let deliveredCount = 0;
+    let deliveredRevenue = 0;
 
-    const deliveredRevenue = assignedOrders
-      .filter((o) => o.status === "DELIVERED")
-      .reduce((sum, o) => sum + o.totalAmount, 0);
+    // Single O(N) pass for active, completed, count, and revenue
+    for (const o of assignedOrders) {
+      if (activeStatuses.has(o.status)) {
+        activeOrders.push(toVendorOrderDTO(o));
+      } else if (o.status === "DELIVERED" || o.status === "CANCELLED") {
+        completedOrders.push(toVendorOrderDTO(o));
+        if (o.status === "DELIVERED") {
+          deliveredCount += 1;
+          deliveredRevenue += o.totalAmount;
+        }
+      }
+    }
 
     return applyCorsHeaders(
       request,
@@ -91,7 +99,7 @@ export async function GET(request: Request) {
         metrics: {
           incomingCount: incomingOffers.length,
           activeCount: activeOrders.length,
-          deliveredCount: assignedOrders.filter((o) => o.status === "DELIVERED").length,
+          deliveredCount,
           totalRevenue: deliveredRevenue,
         },
       })

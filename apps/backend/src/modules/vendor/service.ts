@@ -11,6 +11,16 @@ import {
   VendorDocument,
 } from "@/database/phase3Collections";
 import { ensureCanonicalProductsSeeded } from "@/modules/catalog/productsCatalog";
+import { LRUCache } from "@/lib/cache";
+
+const vendorStoreCache = new LRUCache<string, { vendor: VendorDocument; store: StoreDocument }>(
+  1000,
+  15_000
+);
+
+export function invalidateVendorStoreCache(userIdHex: string): void {
+  vendorStoreCache.delete(userIdHex);
+}
 
 export function toVendorDTO(doc: VendorDocument): VendorDTO {
   return {
@@ -57,6 +67,10 @@ export async function getVendorAndStoreByUserId(userId: ObjectId): Promise<{
   vendor: VendorDocument;
   store: StoreDocument;
 } | null> {
+  const key = userId.toHexString();
+  const cached = vendorStoreCache.get(key);
+  if (cached) return cached;
+
   const db = await getDatabase();
   await Promise.all([ensureAuthIndexes(db), ensurePhase3Indexes(db)]);
   const vendorCol = db.collection<VendorDocument>(PHASE3_COLLECTIONS.VENDORS);
@@ -65,7 +79,9 @@ export async function getVendorAndStoreByUserId(userId: ObjectId): Promise<{
   if (!vendor || !vendor._id) return null;
   const store = await storeCol.findOne({ vendorId: vendor._id });
   if (!store) return null;
-  return { vendor, store };
+  const result = { vendor, store };
+  vendorStoreCache.set(key, result);
+  return result;
 }
 
 export async function initializeStoreInventory(

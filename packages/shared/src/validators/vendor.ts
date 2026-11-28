@@ -7,26 +7,34 @@ export const coordinatesSchema = z.object({
 });
 
 export const registerVendorSchema = z.object({
-  ownerName: z.string().trim().min(2, "Owner name is required").max(80),
+  ownerName: z.string().trim().max(80).optional().or(z.literal("")),
   email: emailSchema,
   phone: z
     .string()
     .trim()
-    .regex(/^[6-9]\d{9}$/, "Enter a valid 10-digit Indian mobile number"),
+    .regex(/^\d{10}$/, "Enter a valid 10-digit mobile number")
+    .optional()
+    .or(z.literal("")),
   password: passwordSchema,
-  storeName: z.string().trim().min(2, "Store name is required").max(100),
-  addressLine: z.string().trim().min(5, "Store address is required").max(250),
-  city: z.string().trim().min(2, "City is required").max(80),
-  pincode: z.string().trim().regex(/^\d{6}$/, "Enter a valid 6-digit pincode"),
-  coordinates: coordinatesSchema,
+  storeName: z.string().trim().max(100).optional().or(z.literal("")),
+  addressLine: z.string().trim().max(250).optional().or(z.literal("")),
+  city: z.string().trim().max(80).optional().or(z.literal("")),
+  pincode: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, "Enter a valid 6-digit pincode")
+    .optional()
+    .or(z.literal("")),
+  coordinates: coordinatesSchema.optional(),
   serviceRadiusKm: z.number().min(1).max(50).default(10),
   contactPhone: z
     .string()
     .trim()
-    .regex(/^[6-9]\d{9}$/, "Enter a valid 10-digit store contact number")
-    .optional(),
+    .regex(/^\d{10}$/, "Enter a valid 10-digit store contact number")
+    .optional()
+    .or(z.literal("")),
   gstNumber: z.string().trim().max(20).optional().or(z.literal("")),
-  fssaiLicense: z.string().trim().min(5, "FSSAI license is required").max(30),
+  fssaiLicense: z.string().trim().max(30).optional().or(z.literal("")),
 });
 
 export const updateStoreSchema = z.object({

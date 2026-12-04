@@ -9,6 +9,7 @@ import {
 import { ApiError, apiSuccess, handleApiError } from "@/lib/apiResponse";
 import { requireRole } from "@/middleware/auth";
 import { applyCorsHeaders, assertTrustedOrigin, handleCorsPreflight } from "@/middleware/cors";
+import { ensureCanonicalProductsSeeded } from "@/modules/catalog/productsCatalog";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,6 +31,7 @@ export async function OPTIONS(request: Request) {
 export async function GET(request: Request) {
   try {
     await requireRole(request, "ADMIN", [USER_ROLES.ADMIN]);
+    await ensureCanonicalProductsSeeded();
     const db = await getDatabase();
     await ensurePhase3Indexes(db);
     const col = db.collection<ProductDocument>(PHASE3_COLLECTIONS.PRODUCTS);

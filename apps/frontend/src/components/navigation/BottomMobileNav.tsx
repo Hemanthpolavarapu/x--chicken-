@@ -1,11 +1,12 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import { useCart } from "@/context/CartContext";
-import { Flame, Layers, ShieldCheck, ShoppingBag } from "lucide-react";
+import { Flame, Layers, Package, ShoppingBag } from "lucide-react";
 
 export function BottomMobileNav() {
-  const { totalItems, subtotal, setIsCartOpen, setSelectedCategory, isMounted } = useCart();
+  const { totalItems, subtotal, setIsCartOpen, isMounted } = useCart();
 
   const scrollToTop = () => {
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -13,11 +14,6 @@ export function BottomMobileNav() {
 
   const scrollToCategories = () => {
     const el = document.getElementById("cuts-catalog");
-    if (el) el.scrollIntoView({ behavior: "smooth" });
-  };
-
-  const scrollToGuarantee = () => {
-    const el = document.getElementById("never-frozen-truth");
     if (el) el.scrollIntoView({ behavior: "smooth" });
   };
 
@@ -39,13 +35,13 @@ export function BottomMobileNav() {
         <span className="text-[10px] font-bold">Categories</span>
       </button>
 
-      <button
-        onClick={scrollToGuarantee}
+      <Link
+        href="/orders"
         className="flex flex-col items-center gap-0.5 text-gray-600 hover:text-[#D11243] transition-colors"
       >
-        <ShieldCheck className="w-5 h-5 text-emerald-600" />
-        <span className="text-[10px] font-bold">Zero Frozen</span>
-      </button>
+        <Package className="w-5 h-5 text-gray-600" />
+        <span className="text-[10px] font-bold">My Orders</span>
+      </Link>
 
       <button
         onClick={() => setIsCartOpen(true)}

@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCart } from "@/context/CartContext";
+import { useAuth } from "@/context/AuthContext";
 import {
   X,
   ShoppingBag,
@@ -18,6 +19,7 @@ import {
 
 export function CartDrawer() {
   const router = useRouter();
+  const { customer } = useAuth();
   const {
     isCartOpen,
     setIsCartOpen,
@@ -63,6 +65,10 @@ export function CartDrawer() {
 
   const handleProceedToCheckout = () => {
     setIsCartOpen(false);
+    if (!customer) {
+      router.push("/login?next=/checkout");
+      return;
+    }
     router.push("/checkout");
   };
 
@@ -286,7 +292,11 @@ export function CartDrawer() {
               onClick={handleProceedToCheckout}
               className="w-full bg-[#D11243] hover:bg-[#B00E37] text-white py-3.5 rounded-xl font-black text-sm shadow-lg shadow-[#D11243]/25 hover:shadow-xl transition-all flex items-center justify-center gap-2 cursor-pointer group"
             >
-              <span>Proceed to Checkout (₹{finalTotal})</span>
+              <span>
+                {customer
+                  ? `Proceed to Checkout (₹${finalTotal})`
+                  : `Sign In to Checkout (₹${finalTotal})`}
+              </span>
               <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
             </button>
           </div>

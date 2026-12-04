@@ -502,7 +502,7 @@ export const PRODUCTS: Product[] = [
     rating: 4.9,
     reviewsCount: 2180,
     badge: "Express Cut",
-    image: "https://images.unsplash.com/photo-1626082927389-6cd097cdc6ec?auto=format&fit=crop&w=800&q=80",
+    image: "/images/products/prod-6.jpg",
     inStock: true,
     idealFor: ["Biryani", "Dum Pulao"],
     freshnessBatch: "Batch #XC-910 • Cut Fresh Today",

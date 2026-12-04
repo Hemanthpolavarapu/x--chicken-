@@ -188,11 +188,16 @@ export async function authenticateUser(
   return { user: toPublicUser(user), sessionToken };
 }
 
-export async function requestCustomerPasswordReset(
-  email: string
+async function requestPasswordResetForRole(
+  email: string,
+  role: typeof USER_ROLES.CUSTOMER | typeof USER_ROLES.VENDOR
 ): Promise<{ devResetToken?: string }> {
   const users = await getCollection<UserDocument>(COLLECTIONS.USERS);
-  const user = await users.findOne({ email, role: USER_ROLES.CUSTOMER, status: "ACTIVE" });
+  const user = await users.findOne({
+    email: email.trim().toLowerCase(),
+    role,
+    status: "ACTIVE",
+  });
 
   // Always succeed silently if no user exists to prevent account enumeration
   if (!user || !user._id) {
@@ -220,9 +225,10 @@ export async function requestCustomerPasswordReset(
   return {};
 }
 
-export async function resetCustomerPassword(
+async function resetPasswordForRole(
   rawToken: string,
-  newPassword: string
+  newPassword: string,
+  role: typeof USER_ROLES.CUSTOMER | typeof USER_ROLES.VENDOR
 ): Promise<void> {
   const tokenHash = hashToken(rawToken);
   const resets = await getCollection<PasswordResetDocument>(COLLECTIONS.PASSWORD_RESETS);
@@ -237,7 +243,7 @@ export async function resetCustomerPassword(
   }
 
   const users = await getCollection<UserDocument>(COLLECTIONS.USERS);
-  const user = await users.findOne({ _id: resetDoc.userId, role: USER_ROLES.CUSTOMER });
+  const user = await users.findOne({ _id: resetDoc.userId, role });
   if (!user || !user._id) {
     throw new ApiError("BAD_REQUEST", "Reset token is invalid or has expired", 400);
   }
@@ -259,6 +265,32 @@ export async function resetCustomerPassword(
 
   await resets.updateOne({ _id: resetDoc._id }, { $set: { usedAt: now } });
   await revokeAllUserSessions(user._id);
+}
+
+export async function requestCustomerPasswordReset(
+  email: string
+): Promise<{ devResetToken?: string }> {
+  return requestPasswordResetForRole(email, USER_ROLES.CUSTOMER);
+}
+
+export async function resetCustomerPassword(
+  rawToken: string,
+  newPassword: string
+): Promise<void> {
+  return resetPasswordForRole(rawToken, newPassword, USER_ROLES.CUSTOMER);
+}
+
+export async function requestVendorPasswordReset(
+  email: string
+): Promise<{ devResetToken?: string }> {
+  return requestPasswordResetForRole(email, USER_ROLES.VENDOR);
+}
+
+export async function resetVendorPassword(
+  rawToken: string,
+  newPassword: string
+): Promise<void> {
+  return resetPasswordForRole(rawToken, newPassword, USER_ROLES.VENDOR);
 }
 
 export async function updateCustomerProfile(

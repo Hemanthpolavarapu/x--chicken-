@@ -2,11 +2,18 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { CartProvider } from "@/context/CartContext";
 import { AuthProvider } from "@/context/AuthContext";
+import { CartDrawer } from "@/components/cart/CartDrawer";
 
 export const metadata: Metadata = {
   title: "X-Chicken | 100% Fresh, Never Frozen Express Chicken Delivery",
   description:
     "Direct from local store to your kitchen in 15 mins. Strictly 100% fresh, cut-to-order poultry with zero frozen storage, zero preservatives, and farm-fresh taste.",
+  manifest: "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "X-Chicken",
+  },
   keywords: [
     "Chiken",
     "Express chicken delivery",
@@ -66,7 +73,10 @@ export default function RootLayout({
         suppressHydrationWarning
       >
         <AuthProvider>
-          <CartProvider>{children}</CartProvider>
+          <CartProvider>
+            {children}
+            <CartDrawer />
+          </CartProvider>
         </AuthProvider>
       </body>
     </html>

@@ -23,9 +23,15 @@ export default function CustomerLoginPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const getSafeNextPath = () => {
+    if (typeof window === "undefined") return "/";
+    const next = new URLSearchParams(window.location.search).get("next");
+    return next && next.startsWith("/") && !next.startsWith("//") ? next : "/";
+  };
+
   useEffect(() => {
     if (!isLoading && customer) {
-      router.replace("/account");
+      router.replace(getSafeNextPath());
     }
   }, [customer, isLoading, router]);
 
@@ -47,7 +53,7 @@ export default function CustomerLoginPage() {
         body: JSON.stringify(parsed.data),
       });
       setCustomer(data.user);
-      router.push("/account");
+      router.push(getSafeNextPath());
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Unable to sign in");
     } finally {

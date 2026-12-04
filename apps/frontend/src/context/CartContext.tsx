@@ -1,8 +1,9 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 import { Product, CartItem, ProductVariant } from "@/types";
 import { apiRequest } from "@/lib/apiClient";
+import { reverseGeocode } from "@/lib/geolocation";
 
 export interface DeliveryLocationState {
   addressLine: string;
@@ -156,6 +157,18 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     }
   }, [items]);
 
+  // Clear in-memory cart when customer logs out
+  useEffect(() => {
+    const handleClear = () => {
+      setItems([]);
+      setPromoCodeState("");
+      setAppliedDiscountState(0);
+      setIsCartOpen(false);
+    };
+    window.addEventListener("xchicken:cart-cleared", handleClear);
+    return () => window.removeEventListener("xchicken:cart-cleared", handleClear);
+  }, []);
+
   const setDeliveryLocation = useCallback(
     (loc: DeliveryLocationState | null) => {
       setDeliveryLocationState(loc);
@@ -176,6 +189,90 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     },
     [refreshEligibility]
   );
+
+  const lastGpsCoordsRef = useRef<{ lat: number; lng: number } | null>(null);
+
+  // Keep live GPS location updated when customer uses GPS or has granted geolocation permission
+  useEffect(() => {
+    if (!isMounted || typeof window === "undefined" || !("geolocation" in navigator)) {
+      return;
+    }
+
+    const shouldTrackGps =
+      deliveryLocation?.source === "gps" || deliveryLocation === null;
+
+    if (!shouldTrackGps) return;
+
+    let watchId: number | null = null;
+    let cancelled = false;
+
+    const applyLiveCoords = async (latRaw: number, lngRaw: number) => {
+      const lat = Number(latRaw.toFixed(6));
+      const lng = Number(lngRaw.toFixed(6));
+      const prev = lastGpsCoordsRef.current;
+      if (
+        prev &&
+        Math.abs(lat - prev.lat) < 0.001 &&
+        Math.abs(lng - prev.lng) < 0.001
+      ) {
+        return;
+      }
+      lastGpsCoordsRef.current = { lat, lng };
+      const geo = await reverseGeocode(lat, lng);
+      if (cancelled) return;
+      setDeliveryLocation({
+        addressLine: geo.addressLine,
+        area: geo.area,
+        city: geo.city,
+        pincode: geo.pincode,
+        lat,
+        lng,
+        source: "gps",
+      });
+    };
+
+    const startTracking = () => {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          void applyLiveCoords(pos.coords.latitude, pos.coords.longitude);
+        },
+        () => {
+          // ignore if unavailable or denied
+        },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      );
+
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          void applyLiveCoords(pos.coords.latitude, pos.coords.longitude);
+        },
+        () => {
+          // ignore watch errors
+        },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      );
+    };
+
+    if (deliveryLocation?.source === "gps") {
+      startTracking();
+    } else if (navigator.permissions?.query) {
+      navigator.permissions
+        .query({ name: "geolocation" })
+        .then((status) => {
+          if (!cancelled && status.state === "granted") {
+            startTracking();
+          }
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      cancelled = true;
+      if (watchId !== null) {
+        navigator.geolocation.clearWatch(watchId);
+      }
+    };
+  }, [isMounted, deliveryLocation?.source, deliveryLocation === null, setDeliveryLocation]);
 
   const setPromoCode = (code: string) => {
     setPromoCodeState(code);
@@ -226,7 +323,6 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         },
       ];
     });
-    setIsCartOpen(true);
   };
 
   const removeItem = (productId: string, variantId?: string) => {

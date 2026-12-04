@@ -6,13 +6,12 @@ import { FourStepProcess } from "@/components/freshness/FourStepProcess";
 import { CustomerReviews } from "@/components/reviews/CustomerReviews";
 import { Footer } from "@/components/footer/Footer";
 import { QuickViewModal } from "@/components/products/QuickViewModal";
-import { CartDrawer } from "@/components/cart/CartDrawer";
 import { BottomMobileNav } from "@/components/navigation/BottomMobileNav";
 import { MobileFloatingCart } from "@/components/cart/MobileFloatingCart";
 
 export default function HomePage() {
   return (
-    <div className="min-h-screen flex flex-col bg-white pb-14 md:pb-0" suppressHydrationWarning>
+    <div className="min-h-screen flex flex-col bg-white pb-28 md:pb-20" suppressHydrationWarning>
       {/* 1. Main Navigation Header */}
       <Navbar />
 
@@ -35,7 +34,6 @@ export default function HomePage() {
 
       {/* 12. Interactive Global Modals & Slide-overs */}
       <QuickViewModal />
-      <CartDrawer />
 
       {/* 13. Mobile Native App Floating Cart & Bottom Navigation */}
       <MobileFloatingCart />

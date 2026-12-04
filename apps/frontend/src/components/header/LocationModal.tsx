@@ -12,51 +12,13 @@ import {
 } from "lucide-react";
 import { useCart } from "@/context/CartContext";
 import { apiRequest } from "@/lib/apiClient";
+import { reverseGeocode } from "@/lib/geolocation";
 import { InteractivePinMap } from "./InteractivePinMap";
 
 interface LocationModalProps {
   isOpen: boolean;
   onClose: () => void;
   isFirstVisitPrompt?: boolean;
-}
-
-async function reverseGeocode(lat: number, lng: number): Promise<{
-  addressLine: string;
-  area: string;
-  city: string;
-  pincode: string;
-}> {
-  try {
-    const res = await fetch(
-      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
-        lat
-      )}&lon=${encodeURIComponent(lng)}`,
-      { headers: { Accept: "application/json" } }
-    );
-    if (!res.ok) throw new Error("Geocode failed");
-    const data = await res.json();
-    const addr = data.address || {};
-    const area =
-      addr.suburb ||
-      addr.neighbourhood ||
-      addr.road ||
-      addr.village ||
-      addr.city_district ||
-      "Pinned Location";
-    const city = addr.city || addr.town || addr.state_district || addr.state || "";
-    const pincode = /^\d{6}$/.test(addr.postcode || "") ? addr.postcode : "";
-    const addressLine = data.display_name
-      ? String(data.display_name).split(",").slice(0, 3).join(", ").trim()
-      : `${area}${city ? `, ${city}` : ""}`;
-    return { addressLine, area, city, pincode };
-  } catch {
-    return {
-      addressLine: `Pinned (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
-      area: `Pinned (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
-      city: "",
-      pincode: "",
-    };
-  }
 }
 
 export function LocationModal({
@@ -181,6 +143,15 @@ export function LocationModal({
         setArea(geo.area);
         if (geo.city) setCity(geo.city);
         if (geo.pincode) setPincode(geo.pincode);
+        setDeliveryLocation({
+          addressLine: geo.addressLine,
+          area: geo.area,
+          city: geo.city,
+          pincode: geo.pincode,
+          lat,
+          lng,
+          source: "gps",
+        });
         setDetecting(false);
       },
       (err) => {
@@ -193,7 +164,7 @@ export function LocationModal({
         );
         setMode("picker");
       },
-      { enableHighAccuracy: true, timeout: 10000 }
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
     );
   };
 
@@ -363,8 +334,10 @@ export function LocationModal({
                   required
                   value={addressLine}
                   onChange={(e) => {
-                    setAddressLine(e.target.value);
-                    if (!area) setArea(e.target.value);
+                    const val = e.target.value;
+                    setAddressLine(val);
+                    setArea(val.split(",")[0]?.trim() || val);
+                    setSource("manual");
                   }}
                   placeholder="Enter street, area or building name"
                   className="w-full px-3 py-2 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-[#D11243]"

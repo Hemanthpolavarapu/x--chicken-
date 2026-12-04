@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { PRODUCTS } from "@/data/products";
+import { useCatalogProducts } from "@/lib/catalog";
 import { CATEGORIES } from "@/data/categories";
 import { useCart } from "@/context/CartContext";
 import { Navbar } from "@/components/header/Navbar";
@@ -17,8 +17,9 @@ import { Plus, Minus, Zap, Scale, PlayCircle } from "lucide-react";
 export default function ProductDetailPage() {
   const params = useParams();
   const router = useRouter();
+  const { products: catalogProducts } = useCatalogProducts();
   const productId = typeof params?.id === "string" ? params.id : "";
-  const product = PRODUCTS.find((p) => p.id === productId) || PRODUCTS[0];
+  const product = catalogProducts.find((p) => p.id === productId) || catalogProducts[0];
 
   const { addItem, items, updateQuantity, setSelectedCategory, isMounted } = useCart();
   const [selectedVariantIdx, setSelectedVariantIdx] = useState(0);
@@ -42,10 +43,10 @@ export default function ProductDetailPage() {
     CATEGORIES.find((c) => c.id === product.category)?.name || "Chicken";
 
   // Same-category products first, then remaining products so customers see plenty of options
-  const sameCategory = PRODUCTS.filter(
+  const sameCategory = catalogProducts.filter(
     (p) => p.id !== product.id && p.category === product.category
   );
-  const otherProducts = PRODUCTS.filter(
+  const otherProducts = catalogProducts.filter(
     (p) => p.id !== product.id && p.category !== product.category
   );
   const similarProducts = [...sameCategory, ...otherProducts];

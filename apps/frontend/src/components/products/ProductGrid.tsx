@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo } from "react";
 import { useCart } from "@/context/CartContext";
-import { PRODUCTS } from "@/data/products";
+import { useCatalogProducts } from "@/lib/catalog";
 import { CATEGORIES } from "@/data/categories";
 import { ProductCard } from "./ProductCard";
 import { Sparkles, X, SlidersHorizontal } from "lucide-react";
@@ -37,12 +37,13 @@ const FILTER_SECTIONS = [
 
 export function ProductGrid() {
   const { selectedCategory, setSelectedCategory, searchQuery, setSearchQuery } = useCart();
+  const { products: catalogProducts } = useCatalogProducts();
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [activeFilterSection, setActiveFilterSection] = useState("chickenType");
   const [selectedFilters, setSelectedFilters] = useState<Record<string, string[]>>({});
 
   const filteredProducts = useMemo(() => {
-    return PRODUCTS.filter((p) => {
+    return catalogProducts.filter((p) => {
       const matchesCategory = selectedCategory === "all" || p.category === selectedCategory;
 
       const query = searchQuery.toLowerCase().trim();
@@ -86,7 +87,7 @@ export function ProductGrid() {
         matchesPackSize
       );
     }).sort((a, b) => b.reviewsCount - a.reviewsCount);
-  }, [selectedCategory, searchQuery, selectedFilters]);
+  }, [catalogProducts, selectedCategory, searchQuery, selectedFilters]);
 
   const activeCategoryName =
     CATEGORIES.find((c) => c.id === selectedCategory)?.name || "All Fresh Cuts";

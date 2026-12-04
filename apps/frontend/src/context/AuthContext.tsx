@@ -59,6 +59,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
     } finally {
       setCustomer(null);
+      try {
+        localStorage.removeItem("xchicken_cart");
+        sessionStorage.removeItem("xchicken_promo");
+        window.dispatchEvent(new Event("xchicken:cart-cleared"));
+      } catch {
+        // ignore storage errors
+      }
     }
   }, []);
 

@@ -6,7 +6,6 @@ import {
   Phone,
   Mail,
   Clock,
-  CheckCircle,
 } from "lucide-react";
 import { CATEGORIES } from "@/data/categories";
 import { useCart } from "@/context/CartContext";
@@ -18,7 +17,7 @@ export function Footer() {
     <footer className="bg-[#1C1E21] text-gray-300 pt-12 pb-12 border-t border-gray-800">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
         {/* Main Footer Links */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-8">
           {/* Brand info */}
           <div className="lg:col-span-2 space-y-4">
             <Link href="/" className="inline-block bg-white px-3.5 py-2 rounded-xl shadow-xs">
@@ -33,12 +32,6 @@ export function Footer() {
               freezers and delivering precision-cut poultry from your neighborhood butchery in
               under 15 minutes.
             </p>
-            <div className="flex items-center gap-4 text-xs text-gray-400 pt-2">
-              <div className="flex items-center gap-1.5">
-                <CheckCircle className="w-4 h-4 text-emerald-500" />
-                <span>FSSAI Lic. 11223344556677</span>
-              </div>
-            </div>
           </div>
 
           {/* Fresh Chicken Cuts (exact names from category navigation) */}
@@ -58,6 +51,45 @@ export function Footer() {
                   </a>
                 </li>
               ))}
+            </ul>
+          </div>
+
+          {/* Navigation Links */}
+          <div className="space-y-3">
+            <h4 className="text-xs font-bold text-white uppercase tracking-wider">
+              Navigation
+            </h4>
+            <ul className="space-y-2 text-xs text-gray-400">
+              <li>
+                <Link href="/" className="hover:text-white transition-colors">
+                  Home
+                </Link>
+              </li>
+              <li>
+                <Link href="/#cuts-catalog" className="hover:text-white transition-colors">
+                  Fresh Cuts
+                </Link>
+              </li>
+              <li>
+                <Link href="/orders" className="hover:text-white transition-colors">
+                  My Orders
+                </Link>
+              </li>
+              <li>
+                <Link href="/account" className="hover:text-white transition-colors">
+                  My Account
+                </Link>
+              </li>
+              <li>
+                <Link href="/checkout" className="hover:text-white transition-colors">
+                  Checkout
+                </Link>
+              </li>
+              <li>
+                <Link href="/login" className="hover:text-white transition-colors">
+                  Sign In
+                </Link>
+              </li>
             </ul>
           </div>
 

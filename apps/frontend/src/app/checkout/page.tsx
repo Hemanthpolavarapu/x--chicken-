@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import type { OrderDTO } from "@x-chicken/shared";
 import { useCart } from "@/context/CartContext";
 import { useAuth } from "@/context/AuthContext";
@@ -18,11 +19,18 @@ import {
   AlertCircle,
   Edit3,
   ShieldCheck,
+  Plus,
+  Minus,
+  Trash2,
+  RefreshCw,
 } from "lucide-react";
 
 export default function CheckoutPage() {
+  const router = useRouter();
   const {
     items,
+    updateQuantity,
+    removeItem,
     subtotal,
     deliveryFee,
     promoCode,
@@ -33,7 +41,7 @@ export default function CheckoutPage() {
     deliveryEligibility,
     isMounted,
   } = useCart();
-  const { customer } = useAuth();
+  const { customer, isLoading: authLoading } = useAuth();
 
   const [isLocationModalOpen, setIsLocationModalOpen] = useState(false);
   const [recipientName, setRecipientName] = useState("");
@@ -45,8 +53,15 @@ export default function CheckoutPage() {
   const [customerNotes, setCustomerNotes] = useState("");
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [refreshingOrder, setRefreshingOrder] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [placedOrder, setPlacedOrder] = useState<OrderDTO | null>(null);
+
+  useEffect(() => {
+    if (isMounted && !authLoading && !customer && !placedOrder) {
+      router.replace("/login?next=/checkout");
+    }
+  }, [isMounted, authLoading, customer, placedOrder, router]);
 
   useEffect(() => {
     if (customer) {
@@ -137,6 +152,8 @@ export default function CheckoutPage() {
       });
       setPlacedOrder(res.order);
       clearCart();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      router.refresh();
     } catch (err) {
       if (err instanceof ApiClientError && err.status === 401) {
         setError("Your session expired. Please sign in again to place your order.");
@@ -148,10 +165,42 @@ export default function CheckoutPage() {
     }
   };
 
-  if (!isMounted) {
+  const handleRefreshConfirmedOrder = async () => {
+    if (!placedOrder) return;
+    setRefreshingOrder(true);
+    try {
+      const res = await apiRequest<{ order: OrderDTO }>(`/api/v1/orders/${placedOrder.id}`);
+      setPlacedOrder(res.order);
+    } catch {
+      // ignore transient refresh failure
+    } finally {
+      setRefreshingOrder(false);
+    }
+  };
+
+  if (!isMounted || authLoading) {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center p-8">
         <p className="text-sm font-semibold text-gray-500">Loading checkout...</p>
+      </div>
+    );
+  }
+
+  if (!customer && !placedOrder) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-white rounded-2xl border border-gray-200 shadow-sm p-6 text-center space-y-4">
+          <h1 className="text-lg font-black text-gray-900">Sign In Required</h1>
+          <p className="text-xs text-gray-500">
+            Please sign in to your customer account before proceeding to checkout.
+          </p>
+          <Link
+            href="/login?next=/checkout"
+            className="inline-block w-full py-3 rounded-xl bg-[#D11243] hover:bg-[#B00E37] text-white text-xs font-bold"
+          >
+            Go to Sign In
+          </Link>
+        </div>
       </div>
     );
   }
@@ -175,7 +224,20 @@ export default function CheckoutPage() {
             </p>
           </div>
 
-          <div className="p-4 rounded-xl bg-gray-50 border border-gray-200 text-left text-xs space-y-2">
+          <div className="p-4 rounded-xl bg-gray-50 border border-gray-200 text-left text-xs space-y-2.5">
+            {placedOrder.items?.length > 0 && (
+              <div className="space-y-1.5 pb-2 border-b border-gray-200">
+                <p className="font-bold text-gray-700">Confirmed Items</p>
+                {placedOrder.items.map((item, idx) => (
+                  <div key={`${item.productId}-${idx}`} className="flex justify-between gap-3">
+                    <span className="text-gray-700">
+                      {item.name} ({item.variantLabel}) × {item.quantity}
+                    </span>
+                    <span className="font-bold text-gray-900 shrink-0">₹{item.lineTotal}</span>
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="flex justify-between gap-4">
               <span className="text-gray-500">Delivery Address</span>
               <span className="font-bold text-gray-900 text-right">
@@ -194,6 +256,15 @@ export default function CheckoutPage() {
           </div>
 
           <div className="flex flex-col sm:flex-row gap-3">
+            <button
+              type="button"
+              onClick={handleRefreshConfirmedOrder}
+              disabled={refreshingOrder}
+              className="px-4 py-3 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-700 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshingOrder ? "animate-spin" : ""}`} />
+              <span>Refresh Status</span>
+            </button>
             <Link
               href="/orders"
               className="flex-1 bg-[#D11243] hover:bg-[#B00E37] text-white font-bold py-3 rounded-xl text-xs text-center"
@@ -204,7 +275,7 @@ export default function CheckoutPage() {
               href="/"
               className="flex-1 bg-gray-900 hover:bg-black text-white font-bold py-3 rounded-xl text-xs text-center"
             >
-              Back to Storefront
+              Back to Home
             </Link>
           </div>
         </div>
@@ -419,25 +490,34 @@ export default function CheckoutPage() {
 
             {/* 2. ORDER SUMMARY */}
             <section className="bg-white rounded-2xl border border-gray-200 p-5 sm:p-6 space-y-4 shadow-2xs">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-full bg-[#FFF0F2] text-[#D11243] flex items-center justify-center font-black text-xs">
-                  2
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-full bg-[#FFF0F2] text-[#D11243] flex items-center justify-center font-black text-xs">
+                    2
+                  </div>
+                  <h2 className="font-black text-base text-gray-900">
+                    Order Summary ({items.length} {items.length === 1 ? "item" : "items"})
+                  </h2>
                 </div>
-                <h2 className="font-black text-base text-gray-900">
-                  Order Summary ({items.length} {items.length === 1 ? "item" : "items"})
-                </h2>
+                <Link
+                  href="/#cuts-catalog"
+                  className="px-3 py-1.5 rounded-xl bg-[#FFF0F2] hover:bg-[#FFE0E5] text-[#D11243] text-xs font-bold"
+                >
+                  + Add More Products
+                </Link>
               </div>
 
               <div className="divide-y divide-gray-100">
                 {items.map(({ product, quantity, selectedCutPreference, selectedVariant }) => {
                   const unitPrice = selectedVariant?.price ?? product.price;
                   const unitWeight = selectedVariant?.netWeight ?? product.netWeight;
+                  const variantId = selectedVariant?.id;
                   return (
                     <div
-                      key={`${product.id}-${selectedVariant?.id || "default"}`}
-                      className="py-3 flex items-center justify-between gap-4 text-xs"
+                      key={`${product.id}-${variantId || "default"}`}
+                      className="py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
                     >
-                      <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
                         <img
                           src={product.image}
                           alt={product.name}
@@ -446,14 +526,46 @@ export default function CheckoutPage() {
                         <div className="min-w-0">
                           <p className="font-bold text-gray-900 truncate">{product.name}</p>
                           <p className="text-gray-500">
-                            {unitWeight} • {selectedCutPreference || "Store Master Cut"} • Qty{" "}
-                            {quantity}
+                            {unitWeight} • {selectedCutPreference || "Store Master Cut"} • ₹
+                            {unitPrice} each
                           </p>
                         </div>
                       </div>
-                      <span className="font-black text-gray-900 shrink-0">
-                        ₹{unitPrice * quantity}
-                      </span>
+
+                      <div className="flex items-center gap-3 shrink-0">
+                        <div className="flex items-center border border-gray-200 rounded-lg overflow-hidden">
+                          <button
+                            type="button"
+                            onClick={() => updateQuantity(product.id, -1, variantId)}
+                            className="px-2 py-1.5 hover:bg-gray-100 text-gray-700 cursor-pointer"
+                            aria-label={`Decrease quantity of ${product.name}`}
+                          >
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <span className="px-2.5 font-black text-gray-900">{quantity}</span>
+                          <button
+                            type="button"
+                            onClick={() => updateQuantity(product.id, 1, variantId)}
+                            className="px-2 py-1.5 hover:bg-gray-100 text-gray-700 cursor-pointer"
+                            aria-label={`Increase quantity of ${product.name}`}
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                        </div>
+
+                        <span className="font-black text-gray-900 w-14 text-right">
+                          ₹{unitPrice * quantity}
+                        </span>
+
+                        <button
+                          type="button"
+                          onClick={() => removeItem(product.id, variantId)}
+                          className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
+                          aria-label={`Remove ${product.name}`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
                   );
                 })}

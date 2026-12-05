@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { OrderDTO } from "@x-chicken/shared";
 import { apiRequest, getApiBaseUrl } from "@/lib/apiClient";
@@ -95,40 +95,59 @@ export function CustomerOrdersSection() {
     loadOrders(1);
   }, [loadOrders]);
 
+  const trackedOrderIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    trackedOrderIdRef.current = trackedOrder?.id ?? null;
+  }, [trackedOrder]);
+
+  const activeOrderId = useMemo(() => {
+    const activeStatuses = [
+      "PENDING",
+      "SEARCHING",
+      "OFFERED",
+      "ASSIGNED",
+      "PREPARING",
+      "READY_FOR_PICKUP",
+      "OUT_FOR_DELIVERY",
+    ];
+    if (trackedOrder && activeStatuses.includes(trackedOrder.status)) {
+      return trackedOrder.id;
+    }
+    return orders.find((o) => activeStatuses.includes(o.status))?.id ?? null;
+  }, [orders, trackedOrder]);
+
   // Realtime SSE updates for the first active order or currently tracked order
   useEffect(() => {
-    const activeOrder =
-      trackedOrder ||
-      orders.find((o) =>
-        [
-          "PENDING",
-          "SEARCHING",
-          "OFFERED",
-          "ASSIGNED",
-          "PREPARING",
-          "READY_FOR_PICKUP",
-          "OUT_FOR_DELIVERY",
-        ].includes(o.status)
-      );
-    if (!activeOrder) return;
+    if (!activeOrderId) return;
 
     const es = new EventSource(
-      `${getApiBaseUrl()}/api/v1/orders/${activeOrder.id}/stream`,
+      `${getApiBaseUrl()}/api/v1/orders/${activeOrderId}/stream`,
       { withCredentials: true }
     );
     es.addEventListener("order_update", (event) => {
       try {
         const updated = JSON.parse((event as MessageEvent).data) as OrderDTO;
-        setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
-        if (trackedOrder && trackedOrder.id === updated.id) {
-          setTrackedOrder(updated);
+        setOrders((prev) =>
+          prev.map((o) =>
+            o.id === updated.id &&
+            (o.status !== updated.status || o.updatedAt !== updated.updatedAt)
+              ? updated
+              : o
+          )
+        );
+        if (trackedOrderIdRef.current === updated.id) {
+          setTrackedOrder((prev) =>
+            prev && (prev.status !== updated.status || prev.updatedAt !== updated.updatedAt)
+              ? updated
+              : prev
+          );
         }
       } catch {
         // ignore parse error
       }
     });
     return () => es.close();
-  }, [orders, trackedOrder]);
+  }, [activeOrderId]);
 
   const handleOpenTracking = async (order: OrderDTO) => {
     setTrackedOrder(order);

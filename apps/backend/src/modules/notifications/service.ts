@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { ObjectId } from "mongodb";
 import type { NotificationDTO, UserRole } from "@x-chicken/shared";
 import { getCollection } from "@/database/client";
@@ -6,6 +7,31 @@ import {
   OrderEventDocument,
   PHASE3_COLLECTIONS,
 } from "@/database/phase3Collections";
+
+const globalForNotif = globalThis as unknown as {
+  __xchickenNotifBus?: EventEmitter;
+};
+
+function getNotifBus(): EventEmitter {
+  if (!globalForNotif.__xchickenNotifBus) {
+    const bus = new EventEmitter();
+    bus.setMaxListeners(500);
+    globalForNotif.__xchickenNotifBus = bus;
+  }
+  return globalForNotif.__xchickenNotifBus;
+}
+
+export function subscribeVendorNotifications(
+  vendorUserId: string,
+  listener: (notif: NotificationDTO) => void
+): () => void {
+  const bus = getNotifBus();
+  const channel = `vendor:${vendorUserId}`;
+  bus.on(channel, listener);
+  return () => {
+    bus.off(channel, listener);
+  };
+}
 
 export function toNotificationDTO(doc: NotificationDocument): NotificationDTO {
   return {
@@ -45,6 +71,12 @@ export async function createNotification(input: {
   };
   const res = await col.insertOne(doc);
   doc._id = res.insertedId;
+
+  if (input.recipientRole === "VENDOR") {
+    const dto = toNotificationDTO(doc);
+    getNotifBus().emit(`vendor:${input.recipientId.toHexString()}`, dto);
+  }
+
   return doc;
 }
 

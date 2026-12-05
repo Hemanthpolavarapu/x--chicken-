@@ -8,7 +8,7 @@ import { apiRequest, ApiClientError } from "@/lib/apiClient";
 import { useAuth } from "@/context/AuthContext";
 import { Navbar } from "@/components/header/Navbar";
 import { Footer } from "@/components/footer/Footer";
-import { User, Mail, Phone, LogOut, CheckCircle2, ShoppingBag, Edit3 } from "lucide-react";
+import { User, Mail, Phone, LogOut, CheckCircle2, ShoppingBag, Edit3, Package } from "lucide-react";
 
 export default function CustomerAccountPage() {
   const router = useRouter();
@@ -109,7 +109,14 @@ export default function CustomerAccountPage() {
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              href="/orders"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-50"
+            >
+              <Package className="w-3.5 h-3.5 text-[#D11243]" />
+              <span>My Orders</span>
+            </Link>
             <Link
               href="/"
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-50"

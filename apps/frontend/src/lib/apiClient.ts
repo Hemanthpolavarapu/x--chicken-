@@ -5,6 +5,13 @@ const API_BASE_URL = (
 ).replace(/\/+$/, "");
 
 export function getApiBaseUrl(): string {
+  if (
+    typeof window !== "undefined" &&
+    API_BASE_URL === "http://localhost:4000" &&
+    window.location.hostname === "127.0.0.1"
+  ) {
+    return "http://127.0.0.1:4000";
+  }
   return API_BASE_URL;
 }
 
@@ -26,7 +33,8 @@ export async function apiRequest<T>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
-  const url = `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
+  const baseUrl = getApiBaseUrl();
+  const url = `${baseUrl}${path.startsWith("/") ? path : `/${path}`}`;
   const headers = new Headers(options.headers);
 
   if (options.body && !headers.has("Content-Type")) {
@@ -44,7 +52,7 @@ export async function apiRequest<T>(
   } catch {
     throw new ApiClientError(
       "NETWORK_ERROR",
-      `Unable to reach the X-Chicken API server (${API_BASE_URL}). Please verify your connection and try again.`,
+      `Unable to reach the X-Chicken API server (${baseUrl}). Please verify your connection and try again.`,
       0
     );
   }

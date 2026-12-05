@@ -45,11 +45,11 @@ export function toVendorOfferDTO(
   };
 }
 
-async function findFirstCandidateWithInventory(
+async function findCandidatesWithInventory(
   candidates: CandidateStoreResult[],
   order: OrderDocument
-): Promise<CandidateStoreResult | null> {
-  if (candidates.length === 0) return null;
+): Promise<CandidateStoreResult[]> {
+  if (candidates.length === 0) return [];
   const db = await getDatabase();
   const invCol = db.collection<InventoryDocument>(PHASE3_COLLECTIONS.INVENTORY);
 
@@ -76,6 +76,7 @@ async function findFirstCandidateWithInventory(
     skuMap.set(`${doc.productId}:${doc.variantId}`, doc);
   }
 
+  const eligible: CandidateStoreResult[] = [];
   for (const candidate of candidates) {
     const skuMap = storeInvMap.get(candidate._id!.toHexString());
     if (!skuMap) continue;
@@ -87,16 +88,16 @@ async function findFirstCandidateWithInventory(
         break;
       }
     }
-    if (canFulfill) return candidate;
+    if (canFulfill) eligible.push(candidate);
   }
 
-  return null;
+  return eligible;
 }
 
-export async function findNextEligibleVendor(
+export async function findAllEligibleVendors(
   order: OrderDocument,
   attemptedVendorIds: ObjectId[]
-): Promise<{ vendor: VendorDocument; store: StoreDocument; distanceKm: number } | null> {
+): Promise<Array<{ vendor: VendorDocument; store: StoreDocument; distanceKm: number }>> {
   const db = await getDatabase();
   await ensurePhase3Indexes(db);
   const storesCol = db.collection<StoreDocument>(PHASE3_COLLECTIONS.STORES);
@@ -150,13 +151,12 @@ export async function findNextEligibleVendor(
     ])
     .toArray();
 
-  const matched = await findFirstCandidateWithInventory(candidates, order);
-  if (!matched) return null;
-  return {
-    vendor: matched.vendorDoc,
-    store: matched,
-    distanceKm: matched.distanceMeters / 1000,
-  };
+  const matched = await findCandidatesWithInventory(candidates, order);
+  return matched.map((m) => ({
+    vendor: m.vendorDoc,
+    store: m,
+    distanceKm: m.distanceMeters / 1000,
+  }));
 }
 
 export async function startOrAdvanceDispatch(orderId: ObjectId): Promise<void> {
@@ -216,9 +216,9 @@ export async function startOrAdvanceDispatch(orderId: ObjectId): Promise<void> {
     return;
   }
 
-  const next = await findNextEligibleVendor(order, dispatch.attemptedVendorIds);
+  const eligibleVendors = await findAllEligibleVendors(order, dispatch.attemptedVendorIds);
 
-  if (!next) {
+  if (eligibleVendors.length === 0) {
     await Promise.all([
       dispatchCol.updateOne(
         { _id: dispatch._id },
@@ -259,26 +259,33 @@ export async function startOrAdvanceDispatch(orderId: ObjectId): Promise<void> {
     return;
   }
 
-  const timeoutSec = Math.max(5, next.store.autoAcceptTimeoutSec || 60);
-  const expiresAt = new Date(now.getTime() + timeoutSec * 1000);
-  const attemptNumber = dispatch.attemptCount + 1;
-  const offerId = new ObjectId();
+  const baseAttempt = dispatch.attemptCount;
+  const maxTimeoutSec = Math.max(
+    ...eligibleVendors.map((c) => Math.max(5, c.store.autoAcceptTimeoutSec || 60))
+  );
+  const expiresAt = new Date(now.getTime() + maxTimeoutSec * 1000);
+  const primary = eligibleVendors[0];
+  const primaryOfferId = new ObjectId();
 
-  const offerDoc: VendorOrderOfferDocument = {
-    _id: offerId,
-    orderId,
-    orderNumber: order.orderNumber,
-    dispatchId: dispatch._id!,
-    vendorId: next.vendor._id!,
-    storeId: next.store._id!,
-    status: "OFFERED",
-    attemptNumber,
-    distanceKm: next.distanceKm,
-    offeredAt: now,
-    expiresAt,
-  };
+  const offerDocs: VendorOrderOfferDocument[] = eligibleVendors.map((candidate, idx) => {
+    const offerId = idx === 0 ? primaryOfferId : new ObjectId();
+    const timeoutSec = Math.max(5, candidate.store.autoAcceptTimeoutSec || 60);
+    return {
+      _id: offerId,
+      orderId,
+      orderNumber: order.orderNumber,
+      dispatchId: dispatch._id!,
+      vendorId: candidate.vendor._id!,
+      storeId: candidate.store._id!,
+      status: "OFFERED",
+      attemptNumber: baseAttempt + idx + 1,
+      distanceKm: candidate.distanceKm,
+      offeredAt: now,
+      expiresAt: new Date(now.getTime() + timeoutSec * 1000),
+    };
+  });
 
-  await offersCol.insertOne(offerDoc);
+  await offersCol.insertMany(offerDocs);
 
   await Promise.all([
     dispatchCol.updateOne(
@@ -286,14 +293,16 @@ export async function startOrAdvanceDispatch(orderId: ObjectId): Promise<void> {
       {
         $set: {
           status: "OFFERED",
-          attemptCount: attemptNumber,
-          currentOfferId: offerId,
-          currentVendorId: next.vendor._id!,
-          currentStoreId: next.store._id!,
+          attemptCount: baseAttempt + offerDocs.length,
+          currentOfferId: primaryOfferId,
+          currentVendorId: primary.vendor._id!,
+          currentStoreId: primary.store._id!,
           offerExpiresAt: expiresAt,
           updatedAt: now,
         },
-        $addToSet: { attemptedVendorIds: next.vendor._id! },
+        $addToSet: {
+          attemptedVendorIds: { $each: eligibleVendors.map((c) => c.vendor._id!) },
+        },
       }
     ),
     ordersCol.updateOne(
@@ -310,23 +319,25 @@ export async function startOrAdvanceDispatch(orderId: ObjectId): Promise<void> {
       orderId,
       actorRole: "SYSTEM",
       eventType: "OFFER_SENT",
-      message: `Offered order to ${next.store.storeName} (${next.distanceKm.toFixed(2)} km away, attempt #${attemptNumber}).`,
+      message: `Broadcasted order to ${eligibleVendors.length} nearby online store(s) (${primary.store.storeName} ${primary.distanceKm.toFixed(2)} km away).`,
       metadata: {
-        vendorId: next.vendor._id!.toHexString(),
-        storeId: next.store._id!.toHexString(),
-        distanceKm: Number(next.distanceKm.toFixed(2)),
-        attemptNumber,
+        vendorId: primary.vendor._id!.toHexString(),
+        storeId: primary.store._id!.toHexString(),
+        storeCount: eligibleVendors.length,
+        distanceKm: Number(primary.distanceKm.toFixed(2)),
       },
     }),
-    createNotification({
-      recipientId: next.vendor.userId,
-      recipientRole: "VENDOR",
-      type: "NEW_ORDER_OFFER",
-      title: `New Order Offer ${order.orderNumber}`,
-      message: `₹${order.totalAmount} • ${order.items.length} item(s) • ${next.distanceKm.toFixed(1)} km away`,
-      orderId,
-      offerId,
-    }),
+    ...eligibleVendors.map((candidate, idx) =>
+      createNotification({
+        recipientId: candidate.vendor.userId,
+        recipientRole: "VENDOR",
+        type: "NEW_ORDER_OFFER",
+        title: `New Order Offer ${order.orderNumber}`,
+        message: `₹${order.totalAmount} • ${order.items.length} item(s) • ${candidate.distanceKm.toFixed(1)} km away`,
+        orderId,
+        offerId: offerDocs[idx]._id,
+      })
+    ),
   ]);
 }
 
@@ -444,7 +455,14 @@ export async function expireStaleOffers(force = false): Promise<number> {
         : Promise.resolve(),
     ]);
 
-    await startOrAdvanceDispatch(offer.orderId);
+    const remainingOffers = await offersCol.countDocuments({
+      orderId: offer.orderId,
+      status: "OFFERED",
+      expiresAt: { $gt: now },
+    });
+    if (remainingOffers === 0) {
+      await startOrAdvanceDispatch(offer.orderId);
+    }
   }
 
   return expiredCount;
@@ -544,6 +562,14 @@ export async function acceptVendorOffer(input: {
   }
 
   await Promise.all([
+    offersCol.updateMany(
+      {
+        orderId: assignedOrder._id!,
+        _id: { $ne: claimedOffer._id },
+        status: "OFFERED",
+      },
+      { $set: { status: "SUPERSEDED", respondedAt: now } }
+    ),
     dispatchCol.updateOne(
       { orderId: assignedOrder._id! },
       {
@@ -624,5 +650,12 @@ export async function rejectVendorOffer(input: {
     }),
   ]);
 
-  await startOrAdvanceDispatch(rejected.orderId);
+  const remainingOffers = await offersCol.countDocuments({
+    orderId: rejected.orderId,
+    status: "OFFERED",
+    expiresAt: { $gt: now },
+  });
+  if (remainingOffers === 0) {
+    await startOrAdvanceDispatch(rejected.orderId);
+  }
 }

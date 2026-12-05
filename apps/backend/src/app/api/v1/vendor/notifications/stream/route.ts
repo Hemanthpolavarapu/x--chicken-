@@ -7,7 +7,10 @@ import { handleApiError } from "@/lib/apiResponse";
 import { requireRole } from "@/middleware/auth";
 import { applyCorsHeaders, handleCorsPreflight } from "@/middleware/cors";
 import { dispatchDueScheduledOrders, expireStaleOffers } from "@/modules/dispatch/engine";
-import { toNotificationDTO } from "@/modules/notifications/service";
+import {
+  subscribeVendorNotifications,
+  toNotificationDTO,
+} from "@/modules/notifications/service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,23 +35,75 @@ export async function GET(request: Request) {
     const col = await getCollection<NotificationDocument>(PHASE3_COLLECTIONS.NOTIFICATIONS);
 
     let closed = false;
-    const stream = new ReadableStream({
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
+    let pingTimer: ReturnType<typeof setInterval> | null = null;
+    let unsubscribeBus: (() => void) | null = null;
+    const sentIds = new Set<string>();
+
+    const cleanup = (controller?: ReadableStreamDefaultController<Uint8Array>) => {
+      if (closed) return;
+      closed = true;
+      if (unsubscribeBus) {
+        unsubscribeBus();
+        unsubscribeBus = null;
+      }
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+      if (pingTimer) {
+        clearInterval(pingTimer);
+        pingTimer = null;
+      }
+      if (controller) {
+        try {
+          controller.close();
+        } catch {
+          // already closed
+        }
+      }
+    };
+
+    const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
         const sendEvent = (event: string, data: unknown, id?: string) => {
           if (closed) return;
+          if (id) {
+            if (sentIds.has(id)) return;
+            sentIds.add(id);
+            if (sentIds.size > 500) {
+              const first = sentIds.values().next().value;
+              if (first) sentIds.delete(first);
+            }
+          }
           const lines = [];
           if (id) lines.push(`id: ${id}`);
           lines.push(`event: ${event}`);
           lines.push(`data: ${JSON.stringify(data)}`);
-          controller.enqueue(encoder.encode(lines.join("\n") + "\n\n"));
+          try {
+            controller.enqueue(encoder.encode(lines.join("\n") + "\n\n"));
+          } catch {
+            cleanup(controller);
+          }
         };
 
         sendEvent("connected", { ok: true, timestamp: new Date().toISOString() });
+
+        unsubscribeBus = subscribeVendorNotifications(
+          auth.user._id!.toHexString(),
+          (notif) => {
+            if (ObjectId.isValid(notif.id)) {
+              lastSeenId = new ObjectId(notif.id);
+            }
+            sendEvent("notification", notif, notif.id);
+          }
+        );
 
         const poll = async () => {
           if (closed) return;
           try {
             await Promise.all([expireStaleOffers(), dispatchDueScheduledOrders()]);
+            if (closed) return;
             const query: Record<string, unknown> = {
               recipientId: auth.user._id!,
               recipientRole: USER_ROLES.VENDOR,
@@ -60,6 +115,7 @@ export async function GET(request: Request) {
             }
             const docs = await col.find(query).sort({ _id: 1 }).limit(20).toArray();
             for (const doc of docs) {
+              if (closed) break;
               lastSeenId = doc._id!;
               sendEvent("notification", toNotificationDTO(doc), doc._id!.toHexString());
             }
@@ -69,21 +125,19 @@ export async function GET(request: Request) {
         };
 
         await poll();
-        const pollTimer = setInterval(poll, 1500);
-        const pingTimer = setInterval(() => {
-          sendEvent("ping", { timestamp: new Date().toISOString() });
-        }, 15000);
+        if (!closed) {
+          pollTimer = setInterval(poll, 1500);
+          pingTimer = setInterval(() => {
+            sendEvent("ping", { timestamp: new Date().toISOString() });
+          }, 15000);
+        }
 
         request.signal.addEventListener("abort", () => {
-          closed = true;
-          clearInterval(pollTimer);
-          clearInterval(pingTimer);
-          try {
-            controller.close();
-          } catch {
-            // already closed
-          }
+          cleanup(controller);
         });
+      },
+      cancel() {
+        cleanup();
       },
     });
 

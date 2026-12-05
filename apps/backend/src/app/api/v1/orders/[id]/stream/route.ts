@@ -6,7 +6,7 @@ import { OrderDocument, PHASE3_COLLECTIONS } from "@/database/phase3Collections"
 import { ApiError, handleApiError } from "@/lib/apiResponse";
 import { requireRole } from "@/middleware/auth";
 import { applyCorsHeaders, handleCorsPreflight } from "@/middleware/cors";
-import { expireStaleOffers } from "@/modules/dispatch/engine";
+import { dispatchDueScheduledOrders, expireStaleOffers } from "@/modules/dispatch/engine";
 import { toOrderDTO } from "@/modules/orders/service";
 
 export const runtime = "nodejs";
@@ -37,22 +37,49 @@ export async function GET(
     const encoder = new TextEncoder();
     let lastUpdatedAt = "";
     let closed = false;
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
+    let pingTimer: ReturnType<typeof setInterval> | null = null;
 
-    const stream = new ReadableStream({
+    const cleanup = (controller?: ReadableStreamDefaultController<Uint8Array>) => {
+      if (closed) return;
+      closed = true;
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+      if (pingTimer) {
+        clearInterval(pingTimer);
+        pingTimer = null;
+      }
+      if (controller) {
+        try {
+          controller.close();
+        } catch {
+          // already closed
+        }
+      }
+    };
+
+    const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
         const sendEvent = (event: string, data: unknown) => {
           if (closed) return;
-          controller.enqueue(
-            encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
-          );
+          try {
+            controller.enqueue(
+              encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+            );
+          } catch {
+            cleanup(controller);
+          }
         };
 
         const pushIfChanged = async () => {
           if (closed) return;
           try {
-            await expireStaleOffers();
+            await Promise.all([expireStaleOffers(), dispatchDueScheduledOrders()]);
+            if (closed) return;
             const doc = await ordersCol.findOne({ _id: orderId, customerId: auth.user._id! });
-            if (!doc) return;
+            if (!doc || closed) return;
             const stamp = `${doc.status}:${doc.updatedAt.toISOString()}`;
             if (stamp !== lastUpdatedAt) {
               lastUpdatedAt = stamp;
@@ -64,21 +91,19 @@ export async function GET(
         };
 
         await pushIfChanged();
-        const pollTimer = setInterval(pushIfChanged, 2000);
-        const pingTimer = setInterval(() => {
-          sendEvent("ping", { timestamp: new Date().toISOString() });
-        }, 15000);
+        if (!closed) {
+          pollTimer = setInterval(pushIfChanged, 2000);
+          pingTimer = setInterval(() => {
+            sendEvent("ping", { timestamp: new Date().toISOString() });
+          }, 15000);
+        }
 
         request.signal.addEventListener("abort", () => {
-          closed = true;
-          clearInterval(pollTimer);
-          clearInterval(pingTimer);
-          try {
-            controller.close();
-          } catch {
-            // already closed
-          }
+          cleanup(controller);
         });
+      },
+      cancel() {
+        cleanup();
       },
     });
 

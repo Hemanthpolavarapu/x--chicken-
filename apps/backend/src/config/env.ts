@@ -20,7 +20,7 @@ const serverEnvSchema = z.object({
   MONGODB_DNS_FALLBACK: z.enum(["true", "false"]).optional(),
   ALLOWED_ORIGINS: z
     .string()
-    .default("http://localhost:3000,https://x-chicken.vercel.app"),
+    .default("http://localhost:3000,http://127.0.0.1:3000,https://x-chicken.vercel.app"),
 });
 
 export type ServerEnv = z.infer<typeof serverEnvSchema>;
@@ -42,7 +42,7 @@ export function getAllowedOrigins(): string[] {
   assertServerSide();
   const raw =
     process.env.ALLOWED_ORIGINS ||
-    "http://localhost:3000,https://x-chicken.vercel.app";
+    "http://localhost:3000,http://127.0.0.1:3000,https://x-chicken.vercel.app";
   return raw
     .split(",")
     .map((o) => o.trim().replace(/\/+$/, ""))

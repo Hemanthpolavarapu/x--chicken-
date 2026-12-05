@@ -55,7 +55,7 @@ export default function CheckoutPage() {
     deliveryEligibility,
     isMounted,
   } = useCart();
-  const { customer, isLoading: authLoading } = useAuth();
+  const { customer, isLoading: authLoading, refreshCustomer, setCustomer } = useAuth();
 
   const [isLocationModalOpen, setIsLocationModalOpen] = useState(false);
   const [recipientName, setRecipientName] = useState("");
@@ -98,6 +98,12 @@ export default function CheckoutPage() {
 
   const activeDate = upcomingDates[selectedDateIdx] || upcomingDates[1];
   const currentHour = new Date().getHours();
+
+  useEffect(() => {
+    if (isMounted) {
+      void refreshCustomer();
+    }
+  }, [isMounted, refreshCustomer]);
 
   useEffect(() => {
     if (isMounted && !authLoading && !customer && !placedOrder) {
@@ -207,6 +213,7 @@ export default function CheckoutPage() {
       router.refresh();
     } catch (err) {
       if (err instanceof ApiClientError && err.status === 401) {
+        setCustomer(null);
         setError("Your session expired. Please sign in again to place your order.");
       } else {
         setError(err instanceof Error ? err.message : "Failed to confirm order.");

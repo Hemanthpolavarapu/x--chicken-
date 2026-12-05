@@ -8,7 +8,11 @@ import {
 import { ApiError, apiSuccess, handleApiError } from "@/lib/apiResponse";
 import { requireRole } from "@/middleware/auth";
 import { applyCorsHeaders, handleCorsPreflight } from "@/middleware/cors";
-import { expireStaleOffers, toVendorOfferDTO } from "@/modules/dispatch/engine";
+import {
+  dispatchDueScheduledOrders,
+  expireStaleOffers,
+  toVendorOfferDTO,
+} from "@/modules/dispatch/engine";
 import { toVendorOrderDTO } from "@/modules/orders/service";
 import { getVendorAndStoreByUserId } from "@/modules/vendor/service";
 
@@ -27,7 +31,7 @@ export async function GET(request: Request) {
       throw new ApiError("NOT_FOUND", "Vendor store not found.", 404);
     }
 
-    await expireStaleOffers();
+    await Promise.all([expireStaleOffers(), dispatchDueScheduledOrders()]);
 
     const offersCol = await getCollection<VendorOrderOfferDocument>(
       PHASE3_COLLECTIONS.VENDOR_ORDER_OFFERS

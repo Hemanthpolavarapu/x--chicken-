@@ -11,9 +11,17 @@ import { ApiError, apiSuccess, handleApiError } from "@/lib/apiResponse";
 import { requireRole } from "@/middleware/auth";
 import { applyCorsHeaders, assertTrustedOrigin, handleCorsPreflight } from "@/middleware/cors";
 import { enforceRateLimit, getClientIp } from "@/middleware/rateLimit";
-import { expireStaleOffers, startOrAdvanceDispatch } from "@/modules/dispatch/engine";
+import {
+  dispatchDueScheduledOrders,
+  expireStaleOffers,
+  startOrAdvanceDispatch,
+} from "@/modules/dispatch/engine";
 import { recordOrderEvent } from "@/modules/notifications/service";
-import { calculateOrderPricing, toOrderDTO } from "@/modules/orders/service";
+import {
+  calculateOrderPricing,
+  computeScheduledDispatchAt,
+  toOrderDTO,
+} from "@/modules/orders/service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,7 +33,7 @@ export async function OPTIONS(request: Request) {
 export async function GET(request: Request) {
   try {
     const auth = await requireRole(request, "CUSTOMER", [USER_ROLES.CUSTOMER]);
-    await expireStaleOffers();
+    await Promise.all([expireStaleOffers(), dispatchDueScheduledOrders()]);
 
     const url = new URL(request.url);
     const page = Math.max(1, Number(url.searchParams.get("page") || "1") || 1);
@@ -98,6 +106,10 @@ export async function POST(request: Request) {
 
     const pricing = await calculateOrderPricing(input);
     const now = new Date();
+    const scheduledDispatchAt = computeScheduledDispatchAt(input.deliverySlot);
+    const isScheduledForLater = Boolean(
+      scheduledDispatchAt && scheduledDispatchAt.getTime() > now.getTime()
+    );
     const orderId = new ObjectId();
     const orderNumber = `XC-${now.getFullYear().toString().slice(-2)}${(now.getMonth() + 1)
       .toString()
@@ -110,8 +122,8 @@ export async function POST(request: Request) {
       customerId: auth.user._id!,
       customerName: auth.user.name,
       customerPhone: auth.user.phone || input.deliveryAddress.phone,
-      status: "SEARCHING",
-      dispatchStatus: "SEARCHING",
+      status: isScheduledForLater ? "PENDING" : "SEARCHING",
+      dispatchStatus: isScheduledForLater ? "PENDING" : "SEARCHING",
       items: pricing.items,
       subtotal: pricing.subtotal,
       deliveryFee: pricing.deliveryFee,
@@ -136,6 +148,9 @@ export async function POST(request: Request) {
         },
       },
       customerNotes: input.customerNotes || undefined,
+      deliverySlot: input.deliverySlot || { mode: "NOW" },
+      scheduledDispatchAt,
+      scheduledDispatched: !isScheduledForLater,
       createdAt: now,
       updatedAt: now,
     };
@@ -162,10 +177,14 @@ export async function POST(request: Request) {
       actorId: auth.user._id!,
       actorRole: "CUSTOMER",
       eventType: "ORDER_CREATED",
-      message: `Order ${orderNumber} placed for ₹${pricing.totalAmount}.`,
+      message: isScheduledForLater
+        ? `Scheduled order ${orderNumber} placed for ${input.deliverySlot?.dateLabel ?? ""} (${input.deliverySlot?.timeSlot ?? ""}). Will dispatch at slot start time.`
+        : `Order ${orderNumber} placed for ₹${pricing.totalAmount}.`,
     });
 
-    await startOrAdvanceDispatch(orderId);
+    if (!isScheduledForLater) {
+      await startOrAdvanceDispatch(orderId);
+    }
     const freshOrder = await ordersCol.findOne({ _id: orderId });
 
     return applyCorsHeaders(

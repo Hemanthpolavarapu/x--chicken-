@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { OrderDTO } from "@x-chicken/shared";
@@ -23,7 +23,21 @@ import {
   Minus,
   Trash2,
   RefreshCw,
+  Clock,
+  ChevronDown,
 } from "lucide-react";
+
+const TIME_SLOTS = [
+  { label: "6AM - 8AM", endHour: 8 },
+  { label: "8AM - 10AM", endHour: 10 },
+  { label: "10AM - 12PM", endHour: 12 },
+  { label: "12PM - 2PM", endHour: 14 },
+  { label: "2PM - 4PM", endHour: 16 },
+  { label: "3PM - 5PM", endHour: 17 },
+  { label: "5PM - 7PM", endHour: 19 },
+  { label: "7PM - 9PM", endHour: 21 },
+  { label: "8PM - 10PM", endHour: 22 },
+];
 
 export default function CheckoutPage() {
   const router = useRouter();
@@ -56,6 +70,34 @@ export default function CheckoutPage() {
   const [refreshingOrder, setRefreshingOrder] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [placedOrder, setPlacedOrder] = useState<OrderDTO | null>(null);
+
+  const [slotMode, setSlotMode] = useState<"NOW" | "LATER">("NOW");
+  const [isSlotPickerOpen, setIsSlotPickerOpen] = useState(false);
+  const [selectedDateIdx, setSelectedDateIdx] = useState(1);
+  const [selectedTimeSlot, setSelectedTimeSlot] = useState("6AM - 8AM");
+
+  const upcomingDates = useMemo(() => {
+    const months = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+    const weekdays = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
+    const base = new Date();
+    return [0, 1, 2, 3].map((offset) => {
+      const d = new Date(base);
+      d.setDate(base.getDate() + offset);
+      const dayNum = d.getDate();
+      const monthName = months[d.getMonth()];
+      const prefix = offset === 0 ? "TODAY" : offset === 1 ? "TOMORROW" : weekdays[d.getDay()];
+      const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(dayNum).padStart(2, "0")}`;
+      return {
+        offset,
+        iso,
+        label: `${prefix}, ${dayNum} ${monthName}`,
+        shortLabel: offset === 0 ? "Today" : offset === 1 ? "Tomorrow" : `${dayNum} ${monthName}`,
+      };
+    });
+  }, []);
+
+  const activeDate = upcomingDates[selectedDateIdx] || upcomingDates[1];
+  const currentHour = new Date().getHours();
 
   useEffect(() => {
     if (isMounted && !authLoading && !customer && !placedOrder) {
@@ -148,6 +190,15 @@ export default function CheckoutPage() {
           promoCode: appliedDiscount > 0 ? promoCode.trim().toUpperCase() : undefined,
           paymentMethod: "COD",
           customerNotes: customerNotes.trim() || undefined,
+          deliverySlot:
+            slotMode === "NOW"
+              ? { mode: "NOW" }
+              : {
+                  mode: "LATER",
+                  date: activeDate.iso,
+                  dateLabel: activeDate.label,
+                  timeSlot: selectedTimeSlot,
+                },
         }),
       });
       setPlacedOrder(res.order);
@@ -217,7 +268,9 @@ export default function CheckoutPage() {
               Order {placedOrder.orderNumber} Confirmed
             </span>
             <h1 className="text-2xl font-black text-gray-900">
-              Dispatching to Nearest Fresh Store
+              {placedOrder.deliverySlot?.mode === "LATER" && placedOrder.status === "PENDING"
+                ? `Scheduled for ${placedOrder.deliverySlot.dateLabel} (${placedOrder.deliverySlot.timeSlot})`
+                : "Dispatching to Nearest Fresh Store"}
             </h1>
             <p className="text-xs text-gray-500">
               Current status: <strong>{placedOrder.status.replace(/_/g, " ")}</strong>
@@ -243,6 +296,14 @@ export default function CheckoutPage() {
               <span className="font-bold text-gray-900 text-right">
                 {placedOrder.deliveryAddress.addressLine}, {placedOrder.deliveryAddress.city} -{" "}
                 {placedOrder.deliveryAddress.pincode}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-gray-500">Delivery Slot</span>
+              <span className="font-bold text-gray-900">
+                {placedOrder.deliverySlot?.mode === "LATER"
+                  ? `${placedOrder.deliverySlot.dateLabel} • ${placedOrder.deliverySlot.timeSlot}`
+                  : "Now (15-min Express)"}
               </span>
             </div>
             <div className="flex justify-between">
@@ -593,19 +654,185 @@ export default function CheckoutPage() {
               </div>
             </section>
 
-            {/* 3. PAYMENT METHOD */}
-            <section className="bg-white rounded-2xl border border-gray-200 p-5 sm:p-6 space-y-3 shadow-2xs">
+            {/* 3. DELIVERY SLOT & PAYMENT METHOD */}
+            <section className="bg-white rounded-2xl border border-gray-200 p-5 sm:p-6 space-y-4 shadow-2xs">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-full bg-[#FFF0F2] text-[#D11243] flex items-center justify-center font-black text-xs">
                   3
                 </div>
                 <div>
-                  <h2 className="font-black text-base text-gray-900">Payment Method</h2>
+                  <h2 className="font-black text-base text-gray-900">
+                    Delivery Slot &amp; Payment Method
+                  </h2>
                   <p className="text-xs text-gray-500">
-                    Supported payment option for live store dispatch
+                    Choose Express Now or schedule a future delivery slot (1+ days ahead)
                   </p>
                 </div>
               </div>
+
+              {/* Now vs Later Pill Toggle (Image 2 style) */}
+              <div className="bg-gray-100 p-1.5 rounded-full flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSlotMode("NOW");
+                    setIsSlotPickerOpen(false);
+                  }}
+                  className={`flex-1 py-2.5 px-4 rounded-full text-xs font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    slotMode === "NOW"
+                      ? "bg-emerald-800 text-white shadow-sm"
+                      : "text-gray-700 hover:bg-gray-200/70"
+                  }`}
+                >
+                  <Zap className="w-3.5 h-3.5 fill-current" />
+                  <span>Now</span>
+                  <span
+                    className={`text-[10px] font-bold ${
+                      slotMode === "NOW" ? "text-emerald-200" : "text-gray-500"
+                    }`}
+                  >
+                    15 MINS
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSlotMode("LATER");
+                    setIsSlotPickerOpen((prev) => (slotMode === "LATER" ? !prev : true));
+                  }}
+                  className={`flex-1 py-2.5 px-4 rounded-full text-xs font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    slotMode === "LATER"
+                      ? "bg-emerald-800 text-white shadow-sm"
+                      : "text-gray-700 hover:bg-gray-200/70"
+                  }`}
+                >
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>Later</span>
+                  <span
+                    className={`text-[10px] font-bold ${
+                      slotMode === "LATER" ? "text-emerald-200" : "text-gray-500"
+                    }`}
+                  >
+                    {slotMode === "LATER" ? activeDate.shortLabel : "SCHEDULE"}
+                  </span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 transition-transform ${
+                      isSlotPickerOpen && slotMode === "LATER" ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {/* Selected Later Slot Dropdown Trigger + Change Delivery Slot Panel (Image 1 style) */}
+              {slotMode === "LATER" && (
+                <div className="space-y-3">
+                  <button
+                    type="button"
+                    onClick={() => setIsSlotPickerOpen((prev) => !prev)}
+                    className="w-full px-4 py-3 rounded-xl bg-gray-50 hover:bg-gray-100 border border-gray-200 flex items-center justify-between text-xs font-bold text-gray-900 cursor-pointer transition-colors"
+                  >
+                    <span>
+                      {activeDate.shortLabel}, {selectedTimeSlot}
+                    </span>
+                    <ChevronDown
+                      className={`w-4 h-4 text-gray-500 transition-transform ${
+                        isSlotPickerOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
+
+                  {isSlotPickerOpen && (
+                    <div className="p-4 sm:p-5 rounded-2xl border border-gray-200 bg-white space-y-4 shadow-sm">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-sm font-black text-gray-900">
+                          Change Delivery Slot
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={() => setIsSlotPickerOpen(false)}
+                          className="text-xs font-bold text-emerald-700 hover:underline cursor-pointer"
+                        >
+                          Done
+                        </button>
+                      </div>
+
+                      {/* ITEMS IN THE DELIVERY */}
+                      <div className="space-y-1.5">
+                        <p className="text-[10px] font-black tracking-wider text-gray-400 uppercase">
+                          Items in the Delivery
+                        </p>
+                        <div className="space-y-1 text-xs text-gray-700">
+                          {items.map(({ product, quantity, selectedVariant }) => (
+                            <p key={`${product.id}-${selectedVariant?.id || "default"}`}>
+                              {quantity} × {product.name} (
+                              {selectedVariant?.netWeight ?? product.netWeight})
+                            </p>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Date Tabs (Today, Tomorrow, +2 days) */}
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {upcomingDates.map((d, idx) => (
+                          <button
+                            key={d.iso}
+                            type="button"
+                            onClick={() => {
+                              setSelectedDateIdx(idx);
+                              if (idx === 0) {
+                                const firstAvail = TIME_SLOTS.find((s) => s.endHour > currentHour);
+                                if (firstAvail) setSelectedTimeSlot(firstAvail.label);
+                              }
+                            }}
+                            className={`px-3 py-1.5 rounded-lg text-[11px] font-black tracking-wide uppercase border transition-colors cursor-pointer ${
+                              selectedDateIdx === idx
+                                ? "bg-emerald-50 border-emerald-500 text-emerald-800"
+                                : "bg-gray-50 border-gray-200 text-gray-600 hover:bg-gray-100"
+                            }`}
+                          >
+                            {d.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Selected Date Header */}
+                      <div className="flex items-center gap-3">
+                        <span className="text-[11px] font-black tracking-wider text-gray-500 uppercase">
+                          {activeDate.label}
+                        </span>
+                        <div className="h-px flex-1 bg-gray-200" />
+                      </div>
+
+                      {/* 3-Column Time Slots Grid */}
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                        {TIME_SLOTS.map((slot) => {
+                          const isPastToday =
+                            activeDate.offset === 0 && slot.endHour <= currentHour;
+                          const isSelected = selectedTimeSlot === slot.label;
+                          return (
+                            <button
+                              key={slot.label}
+                              type="button"
+                              disabled={isPastToday}
+                              onClick={() => setSelectedTimeSlot(slot.label)}
+                              className={`py-2.5 px-3 rounded-xl text-xs font-bold border transition-all ${
+                                isPastToday
+                                  ? "bg-gray-50 border-gray-100 text-gray-300 cursor-not-allowed"
+                                  : isSelected
+                                  ? "bg-emerald-50 border-emerald-500 text-emerald-900 shadow-2xs cursor-pointer"
+                                  : "bg-white border-gray-200 text-gray-700 hover:border-gray-300 hover:bg-gray-50 cursor-pointer"
+                              }`}
+                            >
+                              {slot.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <label className="flex items-start gap-3 p-4 rounded-xl border-2 border-[#D11243] bg-[#FFF5F7] cursor-pointer">
                 <input

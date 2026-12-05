@@ -40,6 +40,7 @@ export function toVendorOfferDTO(
     orderSummary: {
       items: order.items,
       totalAmount: order.totalAmount,
+      deliverySlot: order.deliverySlot,
     },
   };
 }
@@ -168,6 +169,13 @@ export async function startOrAdvanceDispatch(orderId: ObjectId): Promise<void> {
 
   const order = await ordersCol.findOne({ _id: orderId });
   if (!order) return;
+  if (
+    order.scheduledDispatchAt &&
+    order.scheduledDispatchAt.getTime() > Date.now() &&
+    !order.scheduledDispatched
+  ) {
+    return;
+  }
   if (
     order.status === "ASSIGNED" ||
     order.status === "DELIVERED" ||
@@ -323,6 +331,60 @@ export async function startOrAdvanceDispatch(orderId: ObjectId): Promise<void> {
 }
 
 let lastOfferSweepAt = 0;
+let lastScheduledSweepAt = 0;
+
+export async function dispatchDueScheduledOrders(force = false): Promise<number> {
+  const nowMs = Date.now();
+  if (!force && nowMs - lastScheduledSweepAt < 3000) {
+    return 0;
+  }
+  lastScheduledSweepAt = nowMs;
+
+  const db = await getDatabase();
+  await ensurePhase3Indexes(db);
+  const ordersCol = db.collection<OrderDocument>(PHASE3_COLLECTIONS.ORDERS);
+
+  const now = new Date();
+  const dueOrders = await ordersCol
+    .find({
+      status: "PENDING",
+      scheduledDispatched: false,
+      scheduledDispatchAt: { $lte: now },
+    })
+    .limit(25)
+    .toArray();
+
+  let dispatchedCount = 0;
+  for (const order of dueOrders) {
+    const claimed = await ordersCol.findOneAndUpdate(
+      {
+        _id: order._id,
+        status: "PENDING",
+        scheduledDispatched: false,
+      },
+      {
+        $set: {
+          scheduledDispatched: true,
+          status: "SEARCHING",
+          dispatchStatus: "SEARCHING",
+          updatedAt: now,
+        },
+      },
+      { returnDocument: "after" }
+    );
+    if (!claimed) continue;
+    dispatchedCount += 1;
+    await recordOrderEvent({
+      orderId: claimed._id!,
+      actorRole: "SYSTEM",
+      eventType: "SCHEDULED_DISPATCH_STARTED",
+      message: `Scheduled slot reached (${claimed.deliverySlot?.dateLabel ?? ""} ${claimed.deliverySlot?.timeSlot ?? ""}). Dispatching to nearby store.`,
+    });
+    await startOrAdvanceDispatch(claimed._id!);
+  }
+
+  return dispatchedCount;
+}
 
 export async function expireStaleOffers(force = false): Promise<number> {
   const nowMs = Date.now();

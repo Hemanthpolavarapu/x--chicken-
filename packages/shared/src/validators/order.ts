@@ -19,12 +19,20 @@ export const deliveryAddressSchema = z.object({
   coordinates: coordinatesSchema,
 });
 
+export const deliverySlotSchema = z.object({
+  mode: z.enum(["NOW", "LATER"]).default("NOW"),
+  date: z.string().trim().max(30).optional(),
+  dateLabel: z.string().trim().max(50).optional(),
+  timeSlot: z.string().trim().max(40).optional(),
+});
+
 export const createOrderSchema = z.object({
   items: z.array(orderItemInputSchema).min(1, "Cart cannot be empty").max(30),
   deliveryAddress: deliveryAddressSchema,
   promoCode: z.string().trim().max(30).optional().or(z.literal("")),
   paymentMethod: z.enum(["COD", "ONLINE_PENDING"]).default("COD"),
   customerNotes: z.string().trim().max(300).optional().or(z.literal("")),
+  deliverySlot: deliverySlotSchema.optional(),
 });
 
 export const rejectOfferSchema = z.object({

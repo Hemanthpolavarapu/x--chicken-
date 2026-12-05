@@ -1,5 +1,6 @@
 import { Db, ObjectId } from "mongodb";
 import type {
+  DeliverySlotDTO,
   DispatchStatus,
   GeoPoint,
   OfferStatus,
@@ -123,6 +124,9 @@ export interface OrderDocument {
     location: GeoPoint;
   };
   customerNotes?: string;
+  deliverySlot?: DeliverySlotDTO;
+  scheduledDispatchAt?: Date;
+  scheduledDispatched?: boolean;
   cancellationReason?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -216,6 +220,7 @@ export async function ensurePhase3Indexes(db: Db): Promise<void> {
           { key: { customerId: 1, createdAt: -1 } },
           { key: { vendorId: 1, status: 1, createdAt: -1 } },
           { key: { status: 1, createdAt: -1 } },
+          { key: { status: 1, scheduledDispatched: 1, scheduledDispatchAt: 1 } },
         ]),
         db.collection(PHASE3_COLLECTIONS.ORDER_DISPATCHES).createIndexes([
           { key: { orderId: 1 }, unique: true },

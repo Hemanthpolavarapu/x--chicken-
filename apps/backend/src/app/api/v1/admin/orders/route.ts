@@ -9,7 +9,7 @@ import {
 import { apiSuccess, handleApiError } from "@/lib/apiResponse";
 import { requireRole } from "@/middleware/auth";
 import { applyCorsHeaders, handleCorsPreflight } from "@/middleware/cors";
-import { expireStaleOffers } from "@/modules/dispatch/engine";
+import { dispatchDueScheduledOrders, expireStaleOffers } from "@/modules/dispatch/engine";
 import { toOrderDTO } from "@/modules/orders/service";
 
 export const runtime = "nodejs";
@@ -22,7 +22,7 @@ export async function OPTIONS(request: Request) {
 export async function GET(request: Request) {
   try {
     await requireRole(request, "ADMIN", [USER_ROLES.ADMIN]);
-    await expireStaleOffers();
+    await Promise.all([expireStaleOffers(), dispatchDueScheduledOrders()]);
 
     const db = await getDatabase();
     await ensurePhase3Indexes(db);

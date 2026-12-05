@@ -6,7 +6,7 @@ import { NotificationDocument, PHASE3_COLLECTIONS } from "@/database/phase3Colle
 import { handleApiError } from "@/lib/apiResponse";
 import { requireRole } from "@/middleware/auth";
 import { applyCorsHeaders, handleCorsPreflight } from "@/middleware/cors";
-import { expireStaleOffers } from "@/modules/dispatch/engine";
+import { dispatchDueScheduledOrders, expireStaleOffers } from "@/modules/dispatch/engine";
 import { toNotificationDTO } from "@/modules/notifications/service";
 
 export const runtime = "nodejs";
@@ -48,7 +48,7 @@ export async function GET(request: Request) {
         const poll = async () => {
           if (closed) return;
           try {
-            await expireStaleOffers();
+            await Promise.all([expireStaleOffers(), dispatchDueScheduledOrders()]);
             const query: Record<string, unknown> = {
               recipientId: auth.user._id!,
               recipientRole: USER_ROLES.VENDOR,
@@ -69,7 +69,7 @@ export async function GET(request: Request) {
         };
 
         await poll();
-        const pollTimer = setInterval(poll, 2000);
+        const pollTimer = setInterval(poll, 1500);
         const pingTimer = setInterval(() => {
           sendEvent("ping", { timestamp: new Date().toISOString() });
         }, 15000);

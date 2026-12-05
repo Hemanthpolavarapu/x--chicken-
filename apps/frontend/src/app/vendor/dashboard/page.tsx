@@ -136,9 +136,16 @@ export default function VendorDashboardPage() {
 
   const loadDashboardData = useCallback(async () => {
     try {
-      const me = await apiRequest<{ user: AuthUser; vendor: VendorDTO; store: StoreDTO }>(
-        "/api/v1/vendor/auth/me"
-      );
+      const [me, ordRes, invRes, notifRes] = await Promise.all([
+        apiRequest<{ user: AuthUser; vendor: VendorDTO; store: StoreDTO }>(
+          "/api/v1/vendor/auth/me"
+        ),
+        apiRequest<VendorOrdersResponse>("/api/v1/vendor/orders"),
+        apiRequest<{ items: InventoryItem[] }>("/api/v1/vendor/inventory"),
+        apiRequest<{ notifications: NotificationDTO[]; unreadCount: number }>(
+          "/api/v1/vendor/notifications"
+        ),
+      ]);
       setUser(me.user);
       setVendor(me.vendor);
       setStore(me.store);
@@ -155,14 +162,6 @@ export default function VendorDashboardPage() {
         maxConcurrentOrders: String(me.store.maxConcurrentOrders),
         autoAcceptTimeoutSec: String(me.store.autoAcceptTimeoutSec),
       });
-
-      const [ordRes, invRes, notifRes] = await Promise.all([
-        apiRequest<VendorOrdersResponse>("/api/v1/vendor/orders"),
-        apiRequest<{ items: InventoryItem[] }>("/api/v1/vendor/inventory"),
-        apiRequest<{ notifications: NotificationDTO[]; unreadCount: number }>(
-          "/api/v1/vendor/notifications"
-        ),
-      ]);
 
       setOrdersData(ordRes);
       setInventory(invRes.items);
@@ -210,7 +209,7 @@ export default function VendorDashboardPage() {
     if (!user) return;
     const pollTimer = setInterval(() => {
       refreshOrdersOnly();
-    }, 30000);
+    }, 4000);
     const streamUrl = `${getApiBaseUrl()}/api/v1/vendor/notifications/stream`;
     const eventSource = new EventSource(streamUrl, { withCredentials: true });
 
@@ -936,6 +935,13 @@ export default function VendorDashboardPage() {
                             Offered at {new Date(selectedOffer.offeredAt).toLocaleString()} •{" "}
                             {selectedOffer.distanceKm} km from store
                           </p>
+                          {selectedOffer.orderSummary.deliverySlot?.mode === "LATER" && (
+                            <p className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold">
+                              <Clock className="w-3 h-3" />
+                              Scheduled: {selectedOffer.orderSummary.deliverySlot.dateLabel} •{" "}
+                              {selectedOffer.orderSummary.deliverySlot.timeSlot}
+                            </p>
+                          )}
                         </div>
                       </div>
 

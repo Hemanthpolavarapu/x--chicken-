@@ -1,4 +1,4 @@
-import type { CreateOrderInput, OrderDTO, OrderItemDTO, VendorOrderDTO } from "@x-chicken/shared";
+import type { CreateOrderInput, DeliverySlotDTO, OrderDTO, OrderItemDTO, VendorOrderDTO } from "@x-chicken/shared";
 import { getCollection } from "@/database/client";
 import {
   OrderDocument,
@@ -13,6 +13,30 @@ const productLookupCache = new LRUCache<string, ProductDocument>(200, 60_000);
 
 export const FREE_DELIVERY_THRESHOLD = 299;
 export const STANDARD_DELIVERY_FEE = 29;
+
+const SLOT_START_HOUR_MAP: Record<string, number> = {
+  "6AM - 8AM": 6,
+  "8AM - 10AM": 8,
+  "10AM - 12PM": 10,
+  "12PM - 2PM": 12,
+  "2PM - 4PM": 14,
+  "3PM - 5PM": 15,
+  "5PM - 7PM": 17,
+  "7PM - 9PM": 19,
+  "8PM - 10PM": 20,
+};
+
+export function computeScheduledDispatchAt(deliverySlot?: DeliverySlotDTO): Date | undefined {
+  if (!deliverySlot || deliverySlot.mode !== "LATER" || !deliverySlot.date || !deliverySlot.timeSlot) {
+    return undefined;
+  }
+  const startHour = SLOT_START_HOUR_MAP[deliverySlot.timeSlot.trim()];
+  if (startHour === undefined) return undefined;
+  const hh = String(startHour).padStart(2, "0");
+  const parsed = new Date(`${deliverySlot.date.trim()}T${hh}:00:00+05:30`);
+  if (Number.isNaN(parsed.getTime())) return undefined;
+  return parsed;
+}
 
 export function toOrderDTO(doc: OrderDocument): OrderDTO {
   return {
@@ -47,6 +71,7 @@ export function toOrderDTO(doc: OrderDocument): OrderDTO {
       },
     },
     customerNotes: doc.customerNotes,
+    deliverySlot: doc.deliverySlot,
     createdAt: doc.createdAt.toISOString(),
     updatedAt: doc.updatedAt.toISOString(),
   };
@@ -64,6 +89,7 @@ export function toVendorOrderDTO(doc: OrderDocument): VendorOrderDTO {
     items: doc.items,
     subtotal: doc.subtotal,
     totalAmount: doc.totalAmount,
+    deliverySlot: doc.deliverySlot,
     createdAt: doc.createdAt.toISOString(),
     updatedAt: doc.updatedAt.toISOString(),
   };

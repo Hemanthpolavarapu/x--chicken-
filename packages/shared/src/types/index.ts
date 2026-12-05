@@ -110,6 +110,13 @@ export interface OrderItemDTO {
   cutPreference?: string;
 }
 
+export interface DeliverySlotDTO {
+  mode: "NOW" | "LATER";
+  date?: string;
+  dateLabel?: string;
+  timeSlot?: string;
+}
+
 export interface OrderDTO {
   id: string;
   orderNumber: string;
@@ -139,6 +146,7 @@ export interface OrderDTO {
     coordinates: { lat: number; lng: number };
   };
   customerNotes?: string;
+  deliverySlot?: DeliverySlotDTO;
   createdAt: string;
   updatedAt: string;
 }
@@ -154,6 +162,7 @@ export interface VendorOrderDTO {
   items: OrderItemDTO[];
   subtotal: number;
   totalAmount: number;
+  deliverySlot?: DeliverySlotDTO;
   createdAt: string;
   updatedAt: string;
 }
@@ -174,6 +183,7 @@ export interface VendorOfferDTO {
   orderSummary: {
     items: OrderItemDTO[];
     totalAmount: number;
+    deliverySlot?: DeliverySlotDTO;
   };
 }
 

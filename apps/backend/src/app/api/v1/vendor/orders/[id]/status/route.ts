@@ -7,6 +7,8 @@ import { requireRole } from "@/middleware/auth";
 import { applyCorsHeaders, assertTrustedOrigin, handleCorsPreflight } from "@/middleware/cors";
 import { createNotification, recordOrderEvent } from "@/modules/notifications/service";
 import { toVendorOrderDTO } from "@/modules/orders/service";
+import { dispatchDeliveryPartnerForOrder } from "@/modules/delivery/dispatchService";
+import { assertValidOrderTransition } from "@/modules/delivery/stateMachine";
 import { getVendorAndStoreByUserId, invalidateVendorStoreCache } from "@/modules/vendor/service";
 
 export const runtime = "nodejs";
@@ -66,6 +68,12 @@ export async function PATCH(
         409
       );
     }
+    assertValidOrderTransition(
+      existing.status,
+      nextStatus,
+      USER_ROLES.VENDOR,
+      Boolean(existing.partnerId)
+    );
 
     const now = new Date();
     const updated = await ordersCol.findOneAndUpdate(
@@ -103,6 +111,12 @@ export async function PATCH(
         orderId: existing._id!,
       }),
     ]);
+
+    if (nextStatus === "READY_FOR_PICKUP" && !updated.partnerId) {
+      await dispatchDeliveryPartnerForOrder(existing._id!).catch((err) => {
+        console.error("[Dispatch] Stage-2 rider dispatch failed:", err);
+      });
+    }
 
     return applyCorsHeaders(request, apiSuccess({ order: toVendorOrderDTO(updated) }));
   } catch (error) {

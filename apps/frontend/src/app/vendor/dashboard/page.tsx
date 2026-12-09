@@ -109,6 +109,8 @@ export default function VendorDashboardPage() {
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [productSearch, setProductSearch] = useState("");
+  const [pickupVerifyInput, setPickupVerifyInput] = useState("");
+  const [verifyingPickup, setVerifyingPickup] = useState(false);
 
   const productImages = useMemo(
     () => new Map(PRODUCTS.map((p) => [p.id, p.image])),
@@ -244,7 +246,16 @@ export default function VendorDashboardPage() {
   const readyOrders = useMemo(
     () =>
       (ordersData?.activeOrders ?? []).filter(
-        (o) => o.status === "READY_FOR_PICKUP" || o.status === "OUT_FOR_DELIVERY"
+        (o) =>
+          o.status === "READY_FOR_PICKUP" ||
+          o.status === "ASSIGNED_TO_PARTNER" ||
+          o.status === "PARTNER_ACCEPTED" ||
+          o.status === "ARRIVED_AT_STORE" ||
+          o.status === "PICKED_UP" ||
+          o.status === "OUT_FOR_DELIVERY" ||
+          o.status === "ARRIVED_AT_CUSTOMER" ||
+          o.status === "FAILED_DELIVERY" ||
+          o.status === "RETURN_REQUIRED"
       ),
     [ordersData]
   );
@@ -407,6 +418,38 @@ export default function VendorDashboardPage() {
       showNotice(`Order marked as ${status.replace(/_/g, " ")}.`);
     } catch (err) {
       showNotice(err instanceof Error ? err.message : "Failed to update order status.", true);
+    }
+  };
+
+  const handleVerifyPickup = async (order: VendorOrderDTO) => {
+    const submittedOrderNumber = (pickupVerifyInput.trim() || order.orderNumber).trim();
+    if (!submittedOrderNumber || verifyingPickup) return;
+    setVerifyingPickup(true);
+    try {
+      const res = await apiRequest<{ order: VendorOrderDTO }>(
+        `/api/v1/vendor/orders/${order.id}/verify-pickup`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            orderNumber: submittedOrderNumber,
+            partnerId: order.partnerId,
+          }),
+        }
+      );
+      setOrdersData((prev) =>
+        prev
+          ? {
+              ...prev,
+              activeOrders: prev.activeOrders.map((o) => (o.id === order.id ? res.order : o)),
+            }
+          : prev
+      );
+      setPickupVerifyInput("");
+      showNotice(`Handover verified for ${order.orderNumber}! Partner can now pick up.`);
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : "Pickup verification failed.", true);
+    } finally {
+      setVerifyingPickup(false);
     }
   };
 
@@ -1076,6 +1119,62 @@ export default function VendorDashboardPage() {
                         </span>
                       </div>
 
+                      {selectedOrder.partnerId && (
+                        <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/70 space-y-3 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <div>
+                              <span className="text-[10px] font-black uppercase tracking-wider text-blue-700 block">
+                                Assigned Delivery Partner
+                              </span>
+                              <span className="text-sm font-black text-gray-900">
+                                {selectedOrder.partnerName || "Partner"}
+                              </span>
+                              {selectedOrder.partnerPhone && (
+                                <span className="ml-2 text-gray-600 font-semibold">
+                                  ({selectedOrder.partnerPhone})
+                                </span>
+                              )}
+                            </div>
+                            <span
+                              className={`px-2.5 py-1 rounded-full text-[10px] font-black ${
+                                selectedOrder.vendorPickupVerified
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : "bg-amber-100 text-amber-800"
+                              }`}
+                            >
+                              {selectedOrder.vendorPickupVerified
+                                ? "HANDOVER VERIFIED"
+                                : selectedOrder.status === "ARRIVED_AT_STORE"
+                                ? "PARTNER AT STORE"
+                                : "AWAITING HANDOVER"}
+                            </span>
+                          </div>
+
+                          {!selectedOrder.vendorPickupVerified &&
+                            (selectedOrder.status === "ASSIGNED_TO_PARTNER" ||
+                              selectedOrder.status === "PARTNER_ACCEPTED" ||
+                              selectedOrder.status === "ARRIVED_AT_STORE") && (
+                              <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                                <input
+                                  type="text"
+                                  value={pickupVerifyInput}
+                                  onChange={(e) => setPickupVerifyInput(e.target.value)}
+                                  placeholder={`Enter Order ID (${selectedOrder.orderNumber}) to verify`}
+                                  className="flex-1 px-3 py-2 rounded-lg border border-blue-200 bg-white text-xs font-semibold"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={verifyingPickup}
+                                  onClick={() => handleVerifyPickup(selectedOrder)}
+                                  className="px-4 py-2 rounded-lg bg-blue-900 hover:bg-blue-950 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                                >
+                                  {verifyingPickup ? "Verifying..." : "Verify Order ID & Handover"}
+                                </button>
+                              </div>
+                            )}
+                        </div>
+                      )}
+
                       <div className="flex flex-wrap justify-end gap-2.5">
                         {selectedOrder.status === "ASSIGNED" && (
                           <button
@@ -1095,7 +1194,7 @@ export default function VendorDashboardPage() {
                             Mark Ready for Pickup
                           </button>
                         )}
-                        {selectedOrder.status === "READY_FOR_PICKUP" && (
+                        {!selectedOrder.partnerId && selectedOrder.status === "READY_FOR_PICKUP" && (
                           <button
                             onClick={() =>
                               handleUpdateOrderStatus(selectedOrder.id, "OUT_FOR_DELIVERY")
@@ -1105,15 +1204,16 @@ export default function VendorDashboardPage() {
                             Out for Delivery
                           </button>
                         )}
-                        {(selectedOrder.status === "READY_FOR_PICKUP" ||
-                          selectedOrder.status === "OUT_FOR_DELIVERY") && (
-                          <button
-                            onClick={() => handleUpdateOrderStatus(selectedOrder.id, "DELIVERED")}
-                            className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
-                          >
-                            Mark Delivered
-                          </button>
-                        )}
+                        {!selectedOrder.partnerId &&
+                          (selectedOrder.status === "READY_FOR_PICKUP" ||
+                            selectedOrder.status === "OUT_FOR_DELIVERY") && (
+                            <button
+                              onClick={() => handleUpdateOrderStatus(selectedOrder.id, "DELIVERED")}
+                              className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                            >
+                              Mark Delivered
+                            </button>
+                          )}
                       </div>
                     </div>
                   ) : (

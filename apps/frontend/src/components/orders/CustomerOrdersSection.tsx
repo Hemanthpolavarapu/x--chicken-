@@ -40,9 +40,21 @@ const LIFECYCLE_STEPS = [
   { key: "ASSIGNED", label: "Accepted by Store" },
   { key: "PREPARING", label: "Freshly Preparing" },
   { key: "READY_FOR_PICKUP", label: "Ready for Pickup" },
+  { key: "PARTNER_ACCEPTED", label: "Delivery Partner Assigned" },
+  { key: "PICKED_UP", label: "Picked Up from Store" },
   { key: "OUT_FOR_DELIVERY", label: "Out for Delivery" },
   { key: "DELIVERED", label: "Delivered" },
 ] as const;
+
+function resolveStepIndex(status: string): number {
+  if (status === "ASSIGNED_TO_PARTNER" || status === "ARRIVED_AT_STORE") {
+    return LIFECYCLE_STEPS.findIndex((s) => s.key === "PARTNER_ACCEPTED");
+  }
+  if (status === "ARRIVED_AT_CUSTOMER") {
+    return LIFECYCLE_STEPS.findIndex((s) => s.key === "OUT_FOR_DELIVERY");
+  }
+  return LIFECYCLE_STEPS.findIndex((s) => s.key === status);
+}
 
 function getPaymentStatusLabel(order: OrderDTO): string {
   if (order.paymentMethod === "COD") {
@@ -66,6 +78,16 @@ export function CustomerOrdersSection() {
 
   const [trackedOrder, setTrackedOrder] = useState<OrderDTO | null>(null);
   const [trackedEvents, setTrackedEvents] = useState<OrderEventItem[]>([]);
+  const [trackedPartnerLoc, setTrackedPartnerLoc] = useState<{
+    lat: number;
+    lng: number;
+    recordedAt: string;
+  } | null>(null);
+  const [trackedDeliveryOtp, setTrackedDeliveryOtp] = useState<string | null>(null);
+  const [ratingValue, setRatingValue] = useState<number>(5);
+  const [ratingComment, setRatingComment] = useState("");
+  const [ratingSubmitting, setRatingSubmitting] = useState(false);
+  const [ratingSuccess, setRatingSuccess] = useState<string | null>(null);
   const [trackingLoading, setTrackingLoading] = useState(false);
 
   const productImages = useMemo(
@@ -108,7 +130,12 @@ export function CustomerOrdersSection() {
       "ASSIGNED",
       "PREPARING",
       "READY_FOR_PICKUP",
+      "ASSIGNED_TO_PARTNER",
+      "PARTNER_ACCEPTED",
+      "ARRIVED_AT_STORE",
+      "PICKED_UP",
       "OUT_FOR_DELIVERY",
+      "ARRIVED_AT_CUSTOMER",
     ];
     if (trackedOrder && activeStatuses.includes(trackedOrder.status)) {
       return trackedOrder.id;
@@ -152,17 +179,45 @@ export function CustomerOrdersSection() {
   const handleOpenTracking = async (order: OrderDTO) => {
     setTrackedOrder(order);
     setTrackedEvents([]);
+    setTrackedPartnerLoc(null);
+    setTrackedDeliveryOtp(null);
+    setRatingSuccess(null);
+    setRatingComment("");
     setTrackingLoading(true);
     try {
-      const res = await apiRequest<{ order: OrderDTO; events: OrderEventItem[] }>(
-        `/api/v1/orders/${order.id}`
-      );
+      const res = await apiRequest<{
+        order: OrderDTO;
+        partnerLiveLocation?: { lat: number; lng: number; recordedAt: string } | null;
+        deliveryOtp?: string | null;
+        events: OrderEventItem[];
+      }>(`/api/v1/orders/${order.id}`);
       setTrackedOrder(res.order);
+      setTrackedPartnerLoc(res.partnerLiveLocation ?? null);
+      setTrackedDeliveryOtp(res.deliveryOtp ?? null);
       setTrackedEvents(res.events);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load order tracking.");
     } finally {
       setTrackingLoading(false);
+    }
+  };
+
+  const handleRateDelivery = async () => {
+    if (!trackedOrder || ratingSubmitting) return;
+    setRatingSubmitting(true);
+    try {
+      await apiRequest(`/api/v1/orders/${trackedOrder.id}/rate-delivery`, {
+        method: "POST",
+        body: JSON.stringify({
+          rating: ratingValue,
+          comment: ratingComment.trim() || undefined,
+        }),
+      });
+      setRatingSuccess("Thank you for rating your delivery partner!");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not submit rating.");
+    } finally {
+      setRatingSubmitting(false);
     }
   };
 
@@ -428,9 +483,7 @@ export function CustomerOrdersSection() {
               </p>
               <div className="space-y-2">
                 {LIFECYCLE_STEPS.map((step, idx) => {
-                  const currentIdx = LIFECYCLE_STEPS.findIndex(
-                    (s) => s.key === trackedOrder.status
-                  );
+                  const currentIdx = resolveStepIndex(trackedOrder.status);
                   const reached = currentIdx >= idx;
                   return (
                     <div key={step.key} className="flex items-center gap-2.5 text-xs">
@@ -446,6 +499,71 @@ export function CustomerOrdersSection() {
                   );
                 })}
               </div>
+
+              {trackedOrder.partnerName && (
+                <div className="mt-3 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs space-y-1">
+                  <p className="font-bold text-emerald-950">
+                    Delivery Partner: {trackedOrder.partnerName}
+                  </p>
+                  {trackedPartnerLoc && (
+                    <p className="text-[11px] text-emerald-800">
+                      Live GPS: {trackedPartnerLoc.lat.toFixed(4)}, {trackedPartnerLoc.lng.toFixed(4)}{" "}
+                      (updated {new Date(trackedPartnerLoc.recordedAt).toLocaleTimeString()})
+                    </p>
+                  )}
+                  {trackedDeliveryOtp && (
+                    <p className="text-xs font-black text-emerald-950 pt-1">
+                      Delivery OTP:{" "}
+                      <span className="px-2 py-0.5 rounded-md bg-white border border-emerald-300 font-mono tracking-widest">
+                        {trackedDeliveryOtp}
+                      </span>
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {trackedOrder.status === "DELIVERED" && trackedOrder.partnerId && (
+                <div className="mt-3 p-3 rounded-xl bg-gray-50 border border-gray-200 space-y-2 text-xs">
+                  <p className="font-bold text-gray-900">Rate Your Delivery Partner</p>
+                  {ratingSuccess ? (
+                    <p className="text-emerald-700 font-semibold">{ratingSuccess}</p>
+                  ) : (
+                    <>
+                      <div className="flex items-center gap-1.5">
+                        {[1, 2, 3, 4, 5].map((star) => (
+                          <button
+                            key={star}
+                            type="button"
+                            onClick={() => setRatingValue(star)}
+                            className={`px-2.5 py-1 rounded-lg border font-bold cursor-pointer ${
+                              ratingValue >= star
+                                ? "bg-amber-400 border-amber-500 text-white"
+                                : "bg-white border-gray-200 text-gray-500"
+                            }`}
+                          >
+                            {star}★
+                          </button>
+                        ))}
+                      </div>
+                      <input
+                        type="text"
+                        value={ratingComment}
+                        onChange={(e) => setRatingComment(e.target.value)}
+                        placeholder="Optional feedback..."
+                        className="w-full px-3 py-1.5 rounded-lg border border-gray-200 bg-white text-xs"
+                      />
+                      <button
+                        type="button"
+                        disabled={ratingSubmitting}
+                        onClick={() => void handleRateDelivery()}
+                        className="px-3 py-1.5 rounded-lg bg-[#D11243] text-white font-bold text-xs cursor-pointer disabled:opacity-50"
+                      >
+                        {ratingSubmitting ? "Submitting..." : "Submit Rating"}
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Persisted Backend Event Log */}

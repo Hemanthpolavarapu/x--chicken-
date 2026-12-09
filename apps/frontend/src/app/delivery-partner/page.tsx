@@ -1,273 +1,327 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useCallback, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
+import type { DeliveryAssignmentDTO, DeliveryPartnerDTO, PartnerDashboardDTO } from "@x-chicken/shared";
+import { apiRequest, ApiClientError, getApiBaseUrl } from "@/lib/apiClient";
 import { DeliveryHeader } from "./components/DeliveryHeader";
 import { EarningsCollapsible } from "./components/EarningsCollapsible";
 import { PartnerGreeting } from "./components/PartnerGreeting";
 import { BottomNav } from "./components/BottomNav";
 import { SideMenuDrawer } from "./components/SideMenuDrawer";
-import { EarningsView } from "./components/EarningsView";
-import { IncentivesView } from "./components/IncentivesView";
-import { OrdersView } from "./components/OrdersView";
-import { RateCardModal } from "./components/RateCardModal";
-import { NotificationsModal, type PartnerNotification } from "./components/NotificationsModal";
-import { HelpModal } from "./components/HelpModal";
-import { ProfileModal } from "./components/ProfileModal";
-import { TransferModal } from "./components/TransferModal";
-import { OrderHistoryModal } from "./components/OrderHistoryModal";
-import type { DeliveryOrder, PartnerEarnings, PartnerIncentive, PartnerProfile } from "./types";
-import { Smartphone, Monitor } from "lucide-react";
+import { usePartnerGpsTracker } from "./hooks/usePartnerGpsTracker";
+import { AlertCircle, Lock, RefreshCw, Smartphone, Monitor, WifiOff } from "lucide-react";
+
+const EarningsView = dynamic(
+  () => import("./components/EarningsView").then((m) => m.EarningsView),
+  { ssr: false }
+);
+const IncentivesView = dynamic(
+  () => import("./components/IncentivesView").then((m) => m.IncentivesView),
+  { ssr: false }
+);
+const OrdersView = dynamic(
+  () => import("./components/OrdersView").then((m) => m.OrdersView),
+  { ssr: false }
+);
+const RateCardModal = dynamic(
+  () => import("./components/RateCardModal").then((m) => m.RateCardModal),
+  { ssr: false }
+);
+const NotificationsModal = dynamic(
+  () => import("./components/NotificationsModal").then((m) => m.NotificationsModal),
+  { ssr: false }
+);
+const HelpModal = dynamic(
+  () => import("./components/HelpModal").then((m) => m.HelpModal),
+  { ssr: false }
+);
+const ProfileModal = dynamic(
+  () => import("./components/ProfileModal").then((m) => m.ProfileModal),
+  { ssr: false }
+);
+const IncomingOfferModal = dynamic(
+  () => import("./components/IncomingOfferModal").then((m) => m.IncomingOfferModal),
+  { ssr: false }
+);
+const TransferModal = dynamic(
+  () => import("./components/TransferModal").then((m) => m.TransferModal),
+  { ssr: false }
+);
 
 export default function DeliveryPartnerApp() {
-  // Navigation View State
-  const [currentView, setCurrentView] = useState<"home" | "orders" | "earnings" | "incentives">("home");
-
-  // Modal / Drawer States
+  const [currentView, setCurrentView] = useState<"home" | "orders" | "earnings" | "incentives">(
+    "home"
+  );
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isRateCardOpen, setIsRateCardOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
+  const [sosOrderId, setSosOrderId] = useState<string | undefined>(undefined);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isTransferOpen, setIsTransferOpen] = useState(false);
-  const [isOrderHistoryOpen, setIsOrderHistoryOpen] = useState(false);
-
-  // Desktop Device Frame View Mode
   const [isDesktopFrameMode, setIsDesktopFrameMode] = useState(true);
 
-  // Partner Profile State
-  const [profile, setProfile] = useState<PartnerProfile>({
-    id: "dp-10294",
-    name: "POLAVARAPU",
-    phone: "+91 98765 43210",
-    rating: 4.9,
-    tier: "Super Partner",
-    totalDeliveries: 428,
-    vehicleType: "Hero Splendor Plus",
-    vehicleNumber: "TS 09 EZ 4821",
-    joiningDate: "Oct 2025",
-    hubName: "Madhapur Fresh Hub",
-  });
+  const [dashboard, setDashboard] = useState<PartnerDashboardDTO | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState<{ status: number; message: string } | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [isTogglingDuty, setIsTogglingDuty] = useState(false);
+  const [submittingOfferId, setSubmittingOfferId] = useState<string | null>(null);
+  const [isOffline, setIsOffline] = useState(false);
 
-  // Duty Status (Persisted)
-  const [isOnDuty, setIsOnDuty] = useState(false);
-
-  useEffect(() => {
-    const savedDuty = localStorage.getItem("xc_partner_on_duty");
-    if (savedDuty !== null) {
-      setIsOnDuty(savedDuty === "true");
-    }
-  }, []);
-
-  const handleToggleDuty = useCallback(() => {
-    setIsOnDuty((prev) => {
-      const next = !prev;
-      localStorage.setItem("xc_partner_on_duty", String(next));
-      return next;
-    });
-  }, []);
-
-  // Earnings State
-  const [earnings, setEarnings] = useState<PartnerEarnings>({
-    todayEarnings: 0,
-    todayDeliveries: 0,
-    walletBalance: 450,
-    lastOrderEarnings: {
-      amount: 33,
-      orderType: "Express Delivery",
-      completedAt: "Nov 27, 2026",
-      orderNumber: "XC-8219",
-    },
-    weeklyEarnings: 2850,
-    monthlyEarnings: 14200,
-  });
-
-  // Incentives State
-  const [incentives, setIncentives] = useState<PartnerIncentive[]>([
-    {
-      id: "inc-1",
-      title: "Daily Express Rush",
-      category: "daily",
-      targetCount: 8,
-      completedCount: 5,
-      rewardAmount: 150,
-      expiresIn: "Today, 11:59 PM",
-      isCompleted: false,
-      conditions: [
-        "Complete 8 express chicken deliveries within today",
-        "Maintain 95%+ order acceptance rate",
-        "Zero customer complaints or transit hygiene issues",
-      ],
-    },
-    {
-      id: "inc-2",
-      title: "Weekend Fresh Peak Bonus",
-      category: "weekly",
-      targetCount: 25,
-      completedCount: 16,
-      rewardAmount: 600,
-      expiresIn: "Sunday, 11:59 PM",
-      isCompleted: false,
-      conditions: [
-        "Complete 25 orders between Friday 5 PM and Sunday night",
-        "At least 10 orders completed during dinner rush (6:30 PM - 9:30 PM)",
-      ],
-    },
-    {
-      id: "inc-3",
-      title: "Monthly Star Partner Milestone",
-      category: "monthly",
-      targetCount: 100,
-      completedCount: 68,
-      rewardAmount: 2500,
-      expiresIn: "Nov 30, 2026",
-      isCompleted: false,
-      conditions: [
-        "Deliver 100 fresh cut orders within the calendar month",
-        "Maintain minimum 4.8 customer hygiene & speed rating",
-      ],
-    },
-  ]);
-
-  // Notifications
-  const [notifications, setNotifications] = useState<PartnerNotification[]>([
-    {
-      id: "notif-1",
-      title: "Dinner Peak Rush Activated!",
-      message: "+₹15 surge per delivery enabled across Madhapur & Hitec City hubs.",
-      time: "10m ago",
-      isRead: false,
-      type: "system",
-    },
-    {
-      id: "notif-2",
-      title: "Daily Target Progress",
-      message: "You have completed 5 of 8 deliveries. 3 more to unlock ₹150 reward!",
-      time: "1h ago",
-      isRead: false,
-      type: "incentive",
-    },
-    {
-      id: "notif-3",
-      title: "Bank Settlement Successful",
-      message: "₹850 was transferred to your HDFC account. Reference: UTR9028124.",
-      time: "Yesterday",
-      isRead: true,
-      type: "order",
-    },
-  ]);
-
-  const unreadNotificationsCount = notifications.filter((n) => !n.isRead).length;
-
-  const handleMarkAllNotificationsRead = () => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
-  };
-
-  // Orders State
-  const [orders, setOrders] = useState<DeliveryOrder[]>([
-    {
-      id: "ord-101",
-      orderNumber: "XC-9428",
-      storeName: "X-Chicken Madhapur Express Store",
-      storeAddress: "Plot 42, Hitec City Main Rd, Madhapur, Hyderabad",
-      storePhone: "+91 91234 56789",
-      customerName: "Srinivas Rao",
-      customerAddress: "Flat 402, Sai Residency, Ayyappa Society, Madhapur",
-      customerPhone: "+91 98480 12345",
-      distanceKm: 1.4,
-      items: [
-        { name: "Fresh Chicken Curry Cut (Skinless)", quantity: 1, cutPreference: "Medium Cut" },
-        { name: "Chicken Boneless Breast", quantity: 1, cutPreference: "Whole Fillet" },
-      ],
-      totalAmount: 430,
-      paymentMethod: "ONLINE_PAID",
-      deliveryFee: 35,
-      tip: 20,
-      status: "ASSIGNED",
-      placedAt: "Just now",
-      estimatedDeliveryMins: 14,
-    },
-  ]);
-
-  const [completedOrders, setCompletedOrders] = useState<DeliveryOrder[]>([
-    {
-      id: "ord-99",
-      orderNumber: "XC-9420",
-      storeName: "X-Chicken Madhapur Express Store",
-      storeAddress: "Plot 42, Hitec City Main Rd, Madhapur",
-      storePhone: "+91 91234 56789",
-      customerName: "Ananya Reddy",
-      customerAddress: "Villa 12, Rainbow Meadows, Kondapur",
-      customerPhone: "+91 98480 99999",
-      distanceKm: 2.1,
-      items: [{ name: "Biryani Cut Chicken (With Skin)", quantity: 1, cutPreference: "Large Cut" }],
-      totalAmount: 310,
-      paymentMethod: "COD",
-      deliveryFee: 33,
-      tip: 0,
-      status: "DELIVERED",
-      placedAt: "Today, 8:45 PM",
-      estimatedDeliveryMins: 12,
-    },
-  ]);
-
-  // Order status advancement
-  const handleUpdateOrderStatus = (orderId: string, nextStatus: DeliveryOrder["status"]) => {
-    if (nextStatus === "DELIVERED") {
-      const deliveredOrder = orders.find((o) => o.id === orderId);
-      if (deliveredOrder) {
-        const earningToAdd = deliveredOrder.deliveryFee + (deliveredOrder.tip || 0);
-
-        setOrders((prev) => prev.filter((o) => o.id !== orderId));
-        setCompletedOrders((prev) => [
-          { ...deliveredOrder, status: "DELIVERED", placedAt: "Just now" },
-          ...prev,
-        ]);
-
-        // Update partner earnings
-        setEarnings((prev) => ({
-          ...prev,
-          todayEarnings: prev.todayEarnings + earningToAdd,
-          todayDeliveries: prev.todayDeliveries + 1,
-          walletBalance: prev.walletBalance + earningToAdd,
-          lastOrderEarnings: {
-            amount: earningToAdd,
-            orderType: "Express Delivery",
-            completedAt: "Just now",
-            orderNumber: deliveredOrder.orderNumber,
-          },
-        }));
-
-        // Advance incentives
-        setIncentives((prev) =>
-          prev.map((inc) => {
-            const nextCompleted = inc.completedCount + 1;
-            return {
-              ...inc,
-              completedCount: nextCompleted,
-              isCompleted: nextCompleted >= inc.targetCount,
-            };
-          })
+  const loadDashboard = useCallback(async () => {
+    setActionError(null);
+    try {
+      const data = await apiRequest<PartnerDashboardDTO>("/api/v1/delivery/partner/dashboard");
+      setDashboard(data);
+      setAuthError(null);
+    } catch (err) {
+      if (err instanceof ApiClientError && (err.status === 401 || err.status === 403 || err.status === 404)) {
+        setAuthError({ status: err.status, message: err.message });
+      } else {
+        setActionError(
+          err instanceof Error
+            ? err.message
+            : "Unable to load partner dashboard. Check your connection."
         );
       }
-    } else {
-      setOrders((prev) =>
-        prev.map((o) => (o.id === orderId ? { ...o, status: nextStatus } : o))
-      );
+    } finally {
+      setLoading(false);
     }
-  };
+  }, []);
 
-  // Bank Transfer handler
-  const handleConfirmTransfer = async (amount: number) => {
-    await new Promise((res) => setTimeout(res, 800));
-    setEarnings((prev) => ({
-      ...prev,
-      walletBalance: Math.max(0, prev.walletBalance - amount),
-    }));
-  };
+  useEffect(() => {
+    let active = true;
+    apiRequest<PartnerDashboardDTO>("/api/v1/delivery/partner/dashboard")
+      .then((data) => {
+        if (!active) return;
+        setDashboard(data);
+        setAuthError(null);
+        setActionError(null);
+      })
+      .catch((err) => {
+        if (!active) return;
+        if (err instanceof ApiClientError && (err.status === 401 || err.status === 403 || err.status === 404)) {
+          setAuthError({ status: err.status, message: err.message });
+        } else {
+          setActionError(
+            err instanceof Error
+              ? err.message
+              : "Unable to load partner dashboard. Check your connection."
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const syncNetwork = () => setIsOffline(!navigator.onLine);
+    window.addEventListener("online", syncNetwork);
+    window.addEventListener("offline", syncNetwork);
+    return () => {
+      window.removeEventListener("online", syncNetwork);
+      window.removeEventListener("offline", syncNetwork);
+    };
+  }, []);
+
+  const isPartnerAuthenticated = Boolean(dashboard && !authError);
+
+  // Real-time SSE notification & incoming offer stream with automatic reconnect
+  useEffect(() => {
+    if (!isPartnerAuthenticated) return;
+    let closed = false;
+    let es: EventSource | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let attempt = 0;
+
+    const connect = () => {
+      if (closed) return;
+      es = new EventSource(`${getApiBaseUrl()}/api/v1/delivery/partner/notifications/stream`, {
+        withCredentials: true,
+      });
+
+      es.addEventListener("connected", () => {
+        attempt = 0;
+      });
+
+      es.addEventListener("notification", (event) => {
+        try {
+          const parsed = JSON.parse((event as MessageEvent).data) as {
+            type?: string;
+            title?: string;
+            message?: string;
+          };
+          if (
+            parsed.type === "NEW_DELIVERY_OFFER" &&
+            typeof Notification !== "undefined" &&
+            Notification.permission === "granted" &&
+            document.hidden
+          ) {
+            new Notification(parsed.title || "New X-Chicken Delivery Offer", {
+              body: parsed.message || "Open app to accept before timer expires.",
+            });
+          }
+        } catch {
+          // ignore parse error
+        }
+        void loadDashboard();
+      });
+
+      es.onerror = () => {
+        es?.close();
+        if (closed) return;
+        const delayMs = Math.min(30_000, 2000 * Math.pow(2, attempt));
+        attempt += 1;
+        reconnectTimer = setTimeout(connect, delayMs);
+      };
+    };
+
+    connect();
+    const fallbackPollTimer = setInterval(() => {
+      void loadDashboard();
+    }, 12_000);
+
+    return () => {
+      closed = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      clearInterval(fallbackPollTimer);
+      es?.close();
+    };
+  }, [isPartnerAuthenticated, loadDashboard]);
+
+  const handleAcceptOffer = useCallback(
+    async (offerId: string) => {
+      if (submittingOfferId) return;
+      setActionError(null);
+      setSubmittingOfferId(offerId);
+      try {
+        const res = await apiRequest<{ assignment: DeliveryAssignmentDTO }>(
+          `/api/v1/delivery/partner/offers/${offerId}/accept`,
+          { method: "POST" }
+        );
+        setDashboard((prev) =>
+          prev
+            ? {
+                ...prev,
+                pendingOffers: prev.pendingOffers.filter((o) => o.id !== offerId),
+                activeAssignment: res.assignment,
+              }
+            : prev
+        );
+        setCurrentView("orders");
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : "Could not accept offer.");
+        void loadDashboard();
+      } finally {
+        setSubmittingOfferId(null);
+      }
+    },
+    [loadDashboard, submittingOfferId]
+  );
+
+  const handleRejectOffer = useCallback(
+    async (offerId: string, reason?: string) => {
+      if (submittingOfferId) return;
+      setActionError(null);
+      setSubmittingOfferId(offerId);
+      try {
+        await apiRequest(`/api/v1/delivery/partner/offers/${offerId}/reject`, {
+          method: "POST",
+          body: JSON.stringify({ reason: reason || "Declined by partner" }),
+        });
+        setDashboard((prev) =>
+          prev
+            ? {
+                ...prev,
+                pendingOffers: prev.pendingOffers.filter((o) => o.id !== offerId),
+              }
+            : prev
+        );
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : "Could not decline offer.");
+        void loadDashboard();
+      } finally {
+        setSubmittingOfferId(null);
+      }
+    },
+    [loadDashboard, submittingOfferId]
+  );
+
+  const trackingEnabled = Boolean(
+    dashboard && (dashboard.partner.isOnline || dashboard.activeAssignment)
+  );
+
+  const gps = usePartnerGpsTracker({
+    enabled: trackingEnabled,
+    hasActiveDelivery: Boolean(dashboard?.activeAssignment),
+    activeOrderId: dashboard?.activeAssignment?.orderId,
+    initialLocation: dashboard?.partner.lastLocation,
+    initialH3CellId: dashboard?.partner.h3CellId,
+    initialH3Resolution: dashboard?.partner.h3Resolution,
+  });
+
+  const handleToggleDuty = useCallback(async () => {
+    if (!dashboard || isTogglingDuty) return;
+    setActionError(null);
+    setIsTogglingDuty(true);
+
+    const nextOnline = !dashboard.partner.isOnline;
+    try {
+      let coordinates: { lat: number; lng: number } | undefined;
+      let accuracyMeters: number | undefined;
+
+      if (nextOnline) {
+        if (
+          typeof Notification !== "undefined" &&
+          Notification.permission === "default"
+        ) {
+          void Notification.requestPermission().catch(() => {});
+        }
+        const fix = await gps.requestSingleFix();
+        if (fix) {
+          coordinates = { lat: fix.lat, lng: fix.lng };
+          accuracyMeters = fix.accuracyMeters;
+        }
+      }
+
+      const res = await apiRequest<{
+        partner: DeliveryPartnerDTO;
+        isOnline: boolean;
+        onlineDurationMinutesToday: number;
+      }>("/api/v1/delivery/partner/availability", {
+        method: "PATCH",
+        body: JSON.stringify({
+          isOnline: nextOnline,
+          ...(coordinates ? { coordinates, accuracyMeters } : {}),
+        }),
+      });
+
+      setDashboard((prev) =>
+        prev
+          ? {
+              ...prev,
+              partner: res.partner,
+              onlineDurationMinutesToday: res.onlineDurationMinutesToday,
+            }
+          : prev
+      );
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Failed to update duty availability."
+      );
+    } finally {
+      setIsTogglingDuty(false);
+    }
+  }, [dashboard, gps, isTogglingDuty]);
 
   return (
     <div className="min-h-screen bg-[#E5E7EB] flex flex-col items-center justify-start md:py-6 font-sans antialiased text-[#1C1E21] selection:bg-[#D11243] selection:text-white">
-      {/* Desktop Responsive Toolbar */}
       <div className="hidden md:flex items-center justify-between w-full max-w-md mb-2 px-2 text-xs text-gray-600">
         <span className="font-bold flex items-center gap-1.5 text-gray-800">
           <span className="w-2.5 h-2.5 rounded-full bg-[#D11243]" />
@@ -275,7 +329,7 @@ export default function DeliveryPartnerApp() {
         </span>
         <button
           type="button"
-          onClick={() => setIsDesktopFrameMode(!isDesktopFrameMode)}
+          onClick={() => setIsDesktopFrameMode((v) => !v)}
           className="flex items-center gap-1 bg-white hover:bg-gray-100 px-2.5 py-1 rounded-md border border-gray-300 shadow-2xs font-medium cursor-pointer"
         >
           {isDesktopFrameMode ? (
@@ -286,160 +340,264 @@ export default function DeliveryPartnerApp() {
           ) : (
             <>
               <Smartphone className="w-3.5 h-3.5" />
-              <span>Mobile Phone Frame</span>
+              <span>Mobile Frame</span>
             </>
           )}
         </button>
       </div>
 
-      {/* Main Mobile App Container */}
       <div
-        className={`w-full bg-[#F8F9FB] transition-all duration-300 relative ${
+        className={`w-full bg-[#F8F9FB] transition-all duration-200 relative ${
           isDesktopFrameMode
             ? "max-w-[420px] md:min-h-[860px] md:rounded-[40px] md:shadow-2xl md:border-[8px] md:border-[#1E293B] overflow-hidden"
             : "max-w-xl min-h-screen shadow-lg"
         }`}
       >
-        {/* Render Views */}
-        {currentView === "earnings" ? (
-          <EarningsView
-            earnings={earnings}
-            onBack={() => setCurrentView("home")}
-            onOpenHelp={() => setIsHelpOpen(true)}
-            onOpenRateCard={() => setIsRateCardOpen(true)}
-            onOpenTransferModal={() => setIsTransferOpen(true)}
-            onOpenOrderHistory={() => setIsOrderHistoryOpen(true)}
-          />
-        ) : currentView === "incentives" ? (
-          <IncentivesView
-            incentives={incentives}
-            onBack={() => setCurrentView("home")}
-            onOpenHelp={() => setIsHelpOpen(true)}
-          />
-        ) : currentView === "orders" ? (
+        {loading ? (
+          <div className="p-4 space-y-4 animate-pulse">
+            <div className="h-14 bg-white rounded-2xl border border-gray-100" />
+            <div className="h-28 bg-blue-50 rounded-2xl" />
+            <div className="h-32 bg-white rounded-2xl border border-gray-100" />
+            <div className="h-44 bg-white rounded-2xl border border-gray-100" />
+          </div>
+        ) : authError ? (
+          <div className="min-h-[70vh] flex items-center justify-center p-6">
+            <div className="w-full max-w-sm bg-white rounded-3xl border border-gray-200 p-6 text-center space-y-4 shadow-xs">
+              <div className="w-14 h-14 rounded-2xl bg-red-50 text-[#D11243] flex items-center justify-center mx-auto">
+                <Lock className="w-7 h-7" />
+              </div>
+              <h1 className="text-lg font-extrabold text-gray-900">
+                {authError.status === 401
+                  ? "Partner Session Required"
+                  : "Partner Access Unavailable"}
+              </h1>
+              <p className="text-xs text-gray-500 leading-relaxed">{authError.message}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setLoading(true);
+                  void loadDashboard();
+                }}
+                className="w-full py-2.5 px-4 rounded-xl bg-[#D11243] hover:bg-[#B00E37] text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Retry Session Check</span>
+              </button>
+            </div>
+          </div>
+        ) : !dashboard ? (
+          <div className="min-h-[70vh] flex items-center justify-center p-6">
+            <div className="w-full max-w-sm bg-white rounded-3xl border border-gray-200 p-6 text-center space-y-4 shadow-xs">
+              <div className="w-14 h-14 rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center mx-auto">
+                <WifiOff className="w-7 h-7" />
+              </div>
+              <h1 className="text-lg font-extrabold text-gray-900">Connection Issue</h1>
+              <p className="text-xs text-gray-500 leading-relaxed">
+                {actionError || "Unable to connect to the X-Chicken server."}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setLoading(true);
+                  void loadDashboard();
+                }}
+                className="w-full py-2.5 px-4 rounded-xl bg-gray-900 hover:bg-black text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Retry</span>
+              </button>
+            </div>
+          </div>
+        ) : (
           <>
-            <DeliveryHeader
-              isOnDuty={isOnDuty}
-              onToggleDuty={handleToggleDuty}
-              onOpenMenu={() => setIsDrawerOpen(true)}
-              onOpenNotifications={() => setIsNotificationsOpen(true)}
-              unreadNotificationsCount={unreadNotificationsCount}
+            {actionError && (
+              <div className="bg-red-50 border-b border-red-200 px-4 py-2.5 text-xs text-red-800 font-semibold flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-[#D11243]" />
+                  {actionError}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActionError(null)}
+                  className="text-[11px] font-bold underline cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
+            {currentView === "earnings" ? (
+              <EarningsView
+                dashboard={dashboard}
+                partner={dashboard.partner}
+                onBack={() => setCurrentView("home")}
+                onOpenHelp={() => {
+                  setSosOrderId(undefined);
+                  setIsHelpOpen(true);
+                }}
+                onOpenRateCard={() => setIsRateCardOpen(true)}
+                onOpenTransferModal={() => setIsTransferOpen(true)}
+              />
+            ) : currentView === "incentives" ? (
+              <IncentivesView
+                incentives={dashboard.incentives}
+                onBack={() => setCurrentView("home")}
+                onOpenHelp={() => {
+                  setSosOrderId(undefined);
+                  setIsHelpOpen(true);
+                }}
+              />
+            ) : currentView === "orders" ? (
+              <>
+                <DeliveryHeader
+                  isOnDuty={dashboard.partner.isOnline}
+                  isTogglingDuty={isTogglingDuty}
+                  onToggleDuty={handleToggleDuty}
+                  onOpenMenu={() => setIsDrawerOpen(true)}
+                  onOpenNotifications={() => setIsNotificationsOpen(true)}
+                  unreadNotificationsCount={dashboard.unreadNotificationsCount}
+                  currentHub={dashboard.partner.city || "Service Zone"}
+                  gpsStatus={gps.gpsStatus}
+                  isOffline={isOffline}
+                />
+                <OrdersView
+                  activeAssignment={dashboard.activeAssignment}
+                  isOnDuty={dashboard.partner.isOnline}
+                  isTogglingDuty={isTogglingDuty}
+                  partnerCoords={gps.currentCoords}
+                  h3CellId={gps.currentH3CellId}
+                  isGpsStale={gps.isGpsStale}
+                  gpsError={gps.gpsError}
+                  onGoOnDuty={handleToggleDuty}
+                  onAssignmentUpdated={() => void loadDashboard()}
+                  onTriggerSos={(orderId) => {
+                    setSosOrderId(orderId);
+                    setIsHelpOpen(true);
+                  }}
+                />
+                <BottomNav
+                  activeTab="orders"
+                  onTabChange={(tab) => setCurrentView(tab)}
+                  activeOrdersCount={dashboard.activeAssignment ? 1 : 0}
+                />
+              </>
+            ) : (
+              <div className="flex flex-col min-h-screen pb-24">
+                <DeliveryHeader
+                  isOnDuty={dashboard.partner.isOnline}
+                  isTogglingDuty={isTogglingDuty}
+                  onToggleDuty={handleToggleDuty}
+                  onOpenMenu={() => setIsDrawerOpen(true)}
+                  onOpenNotifications={() => setIsNotificationsOpen(true)}
+                  unreadNotificationsCount={dashboard.unreadNotificationsCount}
+                  currentHub={dashboard.partner.city || "Service Zone"}
+                  gpsStatus={gps.gpsStatus}
+                  isOffline={isOffline}
+                />
+
+                <EarningsCollapsible
+                  earnings={dashboard.earnings}
+                  primaryIncentive={dashboard.incentives[0] ?? null}
+                  onOpenRateCard={() => setIsRateCardOpen(true)}
+                  onNavigateEarnings={() => setCurrentView("earnings")}
+                />
+
+                <PartnerGreeting
+                  dashboard={dashboard}
+                  isTogglingDuty={isTogglingDuty}
+                  onToggleDuty={handleToggleDuty}
+                  gpsStatus={gps.gpsStatus}
+                  gpsError={gps.gpsError}
+                  currentCoords={gps.currentCoords}
+                  h3CellId={gps.currentH3CellId}
+                  isGpsStale={gps.isGpsStale}
+                  lastSyncedAt={gps.lastSyncedAt}
+                  pendingBufferCount={gps.pendingBufferCount}
+                  onRefreshGps={() => void gps.requestSingleFix()}
+                  onOpenOrders={() => setCurrentView("orders")}
+                  onRefreshDashboard={() => void loadDashboard()}
+                />
+
+                <BottomNav
+                  activeTab="home"
+                  onTabChange={(tab) => setCurrentView(tab)}
+                  activeOrdersCount={dashboard.activeAssignment ? 1 : 0}
+                />
+              </div>
+            )}
+
+            <SideMenuDrawer
+              isOpen={isDrawerOpen}
+              onClose={() => setIsDrawerOpen(false)}
+              partner={dashboard.partner}
+              onNavigateEarnings={() => {
+                setIsDrawerOpen(false);
+                setCurrentView("earnings");
+              }}
+              onNavigateIncentives={() => {
+                setIsDrawerOpen(false);
+                setCurrentView("incentives");
+              }}
+              onOpenHelp={() => {
+                setIsDrawerOpen(false);
+                setIsHelpOpen(true);
+              }}
+              onOpenProfile={() => {
+                setIsDrawerOpen(false);
+                setIsProfileOpen(true);
+              }}
             />
-            <OrdersView
-              orders={orders}
-              completedOrders={completedOrders}
-              onUpdateOrderStatus={handleUpdateOrderStatus}
-              onCallCustomer={(phone) => alert(`Dialing customer: ${phone}`)}
-              onNavigateStore={(addr) => alert(`Opening navigation to: ${addr}`)}
-              isOnDuty={isOnDuty}
-              onGoOnDuty={() => setIsOnDuty(true)}
+
+            <RateCardModal
+              isOpen={isRateCardOpen}
+              onClose={() => setIsRateCardOpen(false)}
+              settings={dashboard.dispatchSettings}
             />
-            <BottomNav
-              activeTab="orders"
-              onTabChange={(tab) => setCurrentView(tab)}
-              activeOrdersCount={orders.length}
+
+            <NotificationsModal
+              isOpen={isNotificationsOpen}
+              onClose={() => setIsNotificationsOpen(false)}
+              notifications={dashboard.recentNotifications}
+              onMarkAllRead={() => {
+                void apiRequest("/api/v1/delivery/partner/notifications", {
+                  method: "PATCH",
+                  body: JSON.stringify({}),
+                }).then(() => loadDashboard());
+              }}
+            />
+
+            <HelpModal
+              isOpen={isHelpOpen}
+              onClose={() => setIsHelpOpen(false)}
+              defaultSosOrderId={sosOrderId}
+            />
+
+            <ProfileModal
+              isOpen={isProfileOpen}
+              onClose={() => setIsProfileOpen(false)}
+              partner={dashboard.partner}
+            />
+
+            <TransferModal
+              isOpen={isTransferOpen}
+              onClose={() => setIsTransferOpen(false)}
+              walletBalance={dashboard.earnings.walletBalance}
+              minPayoutAmount={dashboard.dispatchSettings.minPayoutAmount}
+              partner={dashboard.partner}
+              onPayoutRequested={() => void loadDashboard()}
+            />
+
+            <IncomingOfferModal
+              offer={dashboard.pendingOffers[0] ?? null}
+              partnerCoords={gps.currentCoords}
+              h3CellId={gps.currentH3CellId}
+              submittingOfferId={submittingOfferId}
+              onAccept={(id) => void handleAcceptOffer(id)}
+              onReject={(id, reason) => void handleRejectOffer(id, reason)}
+              onOfferExpired={() => void loadDashboard()}
             />
           </>
-        ) : (
-          /* Home Screen */
-          <div className="flex flex-col min-h-screen pb-24">
-            {/* Top Navigation Bar (Hamburger, ON/OFF Duty Toggle, Location Pin, Bell) */}
-            <DeliveryHeader
-              isOnDuty={isOnDuty}
-              onToggleDuty={handleToggleDuty}
-              onOpenMenu={() => setIsDrawerOpen(true)}
-              onOpenNotifications={() => setIsNotificationsOpen(true)}
-              unreadNotificationsCount={unreadNotificationsCount}
-              currentHub={profile.hubName}
-            />
-
-            {/* Collapsible Today's Earnings Panel */}
-            <EarningsCollapsible
-              earnings={earnings}
-              onOpenRateCard={() => setIsRateCardOpen(true)}
-              onNavigateEarnings={() => setCurrentView("earnings")}
-            />
-
-            {/* Personalised Greeting Section */}
-            <PartnerGreeting
-              partnerName={profile.name}
-              isOnDuty={isOnDuty}
-              onGoOnDuty={() => setIsOnDuty(true)}
-              activeOrdersCount={orders.length}
-            />
-
-            {/* Fixed Mobile Bottom Navigation */}
-            <BottomNav
-              activeTab="home"
-              onTabChange={(tab) => setCurrentView(tab)}
-              activeOrdersCount={orders.length}
-            />
-          </div>
         )}
-
-        {/* Side Menu Drawer */}
-        <SideMenuDrawer
-          isOpen={isDrawerOpen}
-          onClose={() => setIsDrawerOpen(false)}
-          profile={profile}
-          onNavigateEarnings={() => {
-            setIsDrawerOpen(false);
-            setCurrentView("earnings");
-          }}
-          onNavigateIncentives={() => {
-            setIsDrawerOpen(false);
-            setCurrentView("incentives");
-          }}
-          onOpenHelp={() => {
-            setIsDrawerOpen(false);
-            setIsHelpOpen(true);
-          }}
-          onOpenProfile={() => {
-            setIsDrawerOpen(false);
-            setIsProfileOpen(true);
-          }}
-          onLogout={() => {
-            setIsDrawerOpen(false);
-            alert("Signed out of Delivery Partner app.");
-          }}
-        />
-
-        {/* Modals & Bottom Sheets */}
-        <RateCardModal
-          isOpen={isRateCardOpen}
-          onClose={() => setIsRateCardOpen(false)}
-        />
-
-        <NotificationsModal
-          isOpen={isNotificationsOpen}
-          onClose={() => setIsNotificationsOpen(false)}
-          notifications={notifications}
-          onMarkAllAsRead={handleMarkAllNotificationsRead}
-        />
-
-        <HelpModal
-          isOpen={isHelpOpen}
-          onClose={() => setIsHelpOpen(false)}
-        />
-
-        <ProfileModal
-          isOpen={isProfileOpen}
-          onClose={() => setIsProfileOpen(false)}
-          profile={profile}
-        />
-
-        <TransferModal
-          isOpen={isTransferOpen}
-          onClose={() => setIsTransferOpen(false)}
-          walletBalance={earnings.walletBalance}
-          onConfirmTransfer={handleConfirmTransfer}
-        />
-
-        <OrderHistoryModal
-          isOpen={isOrderHistoryOpen}
-          onClose={() => setIsOrderHistoryOpen(false)}
-          completedOrders={completedOrders}
-        />
       </div>
     </div>
   );

@@ -27,9 +27,11 @@ export interface SessionDocument {
   tokenHash: string;
   userId: ObjectId;
   role: UserRole;
-  scope: "ADMIN" | "CUSTOMER" | "VENDOR";
+  scope: "ADMIN" | "CUSTOMER" | "VENDOR" | "PARTNER";
+  deviceLabel?: string;
   ip?: string;
   userAgent?: string;
+  lastActiveAt?: Date;
   expiresAt: Date;
   revokedAt?: Date | null;
   createdAt: Date;
@@ -54,6 +56,14 @@ export interface RateLimitDocument {
 export async function ensureAuthIndexes(db: Db): Promise<void> {
   const users = db.collection<UserDocument>(COLLECTIONS.USERS);
   await users.createIndex({ email: 1 }, { unique: true, name: "uniq_user_email" });
+  await users.createIndex(
+    { phone: 1 },
+    {
+      unique: true,
+      partialFilterExpression: { role: "DELIVERY_PARTNER", phone: { $type: "string" } },
+      name: "uniq_partner_phone",
+    }
+  );
   await users.createIndex({ role: 1, status: 1 }, { name: "idx_user_role_status" });
 
   const sessions = db.collection<SessionDocument>(COLLECTIONS.SESSIONS);

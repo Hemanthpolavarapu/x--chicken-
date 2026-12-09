@@ -33,6 +33,18 @@ export function subscribeVendorNotifications(
   };
 }
 
+export function subscribePartnerNotifications(
+  partnerUserId: string,
+  listener: (notif: NotificationDTO) => void
+): () => void {
+  const bus = getNotifBus();
+  const channel = `partner:${partnerUserId}`;
+  bus.on(channel, listener);
+  return () => {
+    bus.off(channel, listener);
+  };
+}
+
 export function toNotificationDTO(doc: NotificationDocument): NotificationDTO {
   return {
     id: doc._id!.toHexString(),
@@ -75,6 +87,9 @@ export async function createNotification(input: {
   if (input.recipientRole === "VENDOR") {
     const dto = toNotificationDTO(doc);
     getNotifBus().emit(`vendor:${input.recipientId.toHexString()}`, dto);
+  } else if (input.recipientRole === "DELIVERY_PARTNER") {
+    const dto = toNotificationDTO(doc);
+    getNotifBus().emit(`partner:${input.recipientId.toHexString()}`, dto);
   }
 
   return doc;

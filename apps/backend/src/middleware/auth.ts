@@ -28,8 +28,8 @@ export async function requireRole(
   const rawToken = parseCookieHeader(cookieHeader, cookieName);
 
   if (!rawToken) {
-    // If an authenticated Customer attempts to access an Admin endpoint, return 403
-    if (scope === "ADMIN") {
+    // If an authenticated Customer attempts to access an Admin or Partner endpoint, return 403
+    if (scope === "ADMIN" || scope === "PARTNER") {
       const custToken = parseCookieHeader(cookieHeader, COOKIE_NAMES.CUSTOMER);
       const custSession = await validateSession(custToken, "CUSTOMER");
       if (custSession) {

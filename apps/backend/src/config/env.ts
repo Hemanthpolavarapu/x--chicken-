@@ -40,9 +40,11 @@ export function isMongoConfigured(): boolean {
 
 export function getAllowedOrigins(): string[] {
   assertServerSide();
-  const raw =
-    process.env.ALLOWED_ORIGINS ||
-    "http://localhost:3000,http://127.0.0.1:3000,https://x-chicken.vercel.app";
+  const defaultOrigins =
+    process.env.NODE_ENV === "production"
+      ? "https://x-chicken.vercel.app"
+      : "http://localhost:3000,http://127.0.0.1:3000,http://localhost:3002,http://127.0.0.1:3002,https://x-chicken.vercel.app";
+  const raw = process.env.ALLOWED_ORIGINS || defaultOrigins;
   return raw
     .split(",")
     .map((o) => o.trim().replace(/\/+$/, ""))

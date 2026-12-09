@@ -73,7 +73,14 @@ export async function GET(request: Request) {
       "ASSIGNED",
       "PREPARING",
       "READY_FOR_PICKUP",
+      "ASSIGNED_TO_PARTNER",
+      "PARTNER_ACCEPTED",
+      "ARRIVED_AT_STORE",
+      "PICKED_UP",
       "OUT_FOR_DELIVERY",
+      "ARRIVED_AT_CUSTOMER",
+      "FAILED_DELIVERY",
+      "RETURN_REQUIRED",
     ]);
 
     const activeOrders: ReturnType<typeof toVendorOrderDTO>[] = [];
@@ -85,7 +92,7 @@ export async function GET(request: Request) {
     for (const o of assignedOrders) {
       if (activeStatuses.has(o.status)) {
         activeOrders.push(toVendorOrderDTO(o));
-      } else if (o.status === "DELIVERED" || o.status === "CANCELLED") {
+      } else if (o.status === "DELIVERED" || o.status === "CANCELLED" || o.status === "RETURNED") {
         completedOrders.push(toVendorOrderDTO(o));
         if (o.status === "DELIVERED") {
           deliveredCount += 1;

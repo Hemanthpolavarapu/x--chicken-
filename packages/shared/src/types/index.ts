@@ -2,6 +2,7 @@ export const USER_ROLES = {
   ADMIN: "ADMIN",
   CUSTOMER: "CUSTOMER",
   VENDOR: "VENDOR",
+  DELIVERY_PARTNER: "DELIVERY_PARTNER",
 } as const;
 
 export type UserRole = (typeof USER_ROLES)[keyof typeof USER_ROLES];
@@ -45,8 +46,16 @@ export type OrderStatus =
   | "ASSIGNED"
   | "PREPARING"
   | "READY_FOR_PICKUP"
+  | "ASSIGNED_TO_PARTNER"
+  | "PARTNER_ACCEPTED"
+  | "ARRIVED_AT_STORE"
+  | "PICKED_UP"
   | "OUT_FOR_DELIVERY"
+  | "ARRIVED_AT_CUSTOMER"
   | "DELIVERED"
+  | "FAILED_DELIVERY"
+  | "RETURN_REQUIRED"
+  | "RETURNED"
   | "NO_VENDOR_AVAILABLE"
   | "CANCELLED";
 
@@ -126,6 +135,9 @@ export interface OrderDTO {
   vendorId?: string;
   storeId?: string;
   storeName?: string;
+  partnerId?: string;
+  partnerName?: string;
+  deliveryDispatchStatus?: "NOT_READY" | "SEARCHING" | "OFFERED" | "ASSIGNED" | "FAILED";
   status: OrderStatus;
   dispatchStatus: DispatchStatus;
   items: OrderItemDTO[];
@@ -157,6 +169,13 @@ export interface VendorOrderDTO {
   vendorId?: string;
   storeId?: string;
   storeName?: string;
+  storeH3CellId?: string;
+  partnerId?: string;
+  partnerName?: string;
+  partnerPhone?: string;
+  vendorPickupVerified?: boolean;
+  vendorPickupVerifiedAt?: string;
+  deliveryDispatchStatus?: "NOT_READY" | "SEARCHING" | "OFFERED" | "ASSIGNED" | "FAILED";
   status: OrderStatus;
   dispatchStatus: DispatchStatus;
   items: OrderItemDTO[];
@@ -199,4 +218,6 @@ export interface NotificationDTO {
   isRead: boolean;
   createdAt: string;
 }
+
+export * from "./deliveryPartner";
 

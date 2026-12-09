@@ -2,6 +2,11 @@ import { ObjectId } from "mongodb";
 import { USER_ROLES } from "@x-chicken/shared";
 import { getCollection } from "@/database/client";
 import {
+  DELIVERY_COLLECTIONS,
+  DeliveryPartnerDocument,
+} from "@/database/deliveryCollections";
+import {
+  NotificationDocument,
   OrderDocument,
   OrderEventDocument,
   PHASE3_COLLECTIONS,
@@ -49,10 +54,54 @@ export async function GET(
       .sort({ createdAt: 1 })
       .toArray();
 
+    let partnerLiveLocation: { lat: number; lng: number; recordedAt: string } | null = null;
+    const activePartnerStatuses = new Set([
+      "ASSIGNED_TO_PARTNER",
+      "PARTNER_ACCEPTED",
+      "ARRIVED_AT_STORE",
+      "PICKED_UP",
+      "OUT_FOR_DELIVERY",
+      "ARRIVED_AT_CUSTOMER",
+    ]);
+    if (order.partnerId && activePartnerStatuses.has(order.status)) {
+      const partnersCol = await getCollection<DeliveryPartnerDocument>(
+        DELIVERY_COLLECTIONS.DELIVERY_PARTNERS
+      );
+      const partnerDoc = await partnersCol.findOne(
+        { _id: order.partnerId },
+        { projection: { currentLocation: 1, lastLocationAt: 1 } }
+      );
+      if (partnerDoc?.currentLocation && partnerDoc.lastLocationAt) {
+        partnerLiveLocation = {
+          lat: partnerDoc.currentLocation.coordinates[1],
+          lng: partnerDoc.currentLocation.coordinates[0],
+          recordedAt: partnerDoc.lastLocationAt.toISOString(),
+        };
+      }
+    }
+
+    let deliveryOtp: string | null = null;
+    if (["PICKED_UP", "OUT_FOR_DELIVERY", "ARRIVED_AT_CUSTOMER"].includes(order.status)) {
+      const notifCol = await getCollection<NotificationDocument>(PHASE3_COLLECTIONS.NOTIFICATIONS);
+      const otpNotif = await notifCol.findOne(
+        {
+          orderId: order._id!,
+          recipientId: auth.user._id!,
+          recipientRole: USER_ROLES.CUSTOMER,
+          message: /delivery OTP is \d{4}/,
+        },
+        { sort: { createdAt: -1 } }
+      );
+      const match = otpNotif?.message.match(/delivery OTP is (\d{4})/);
+      if (match) deliveryOtp = match[1];
+    }
+
     return applyCorsHeaders(
       request,
       apiSuccess({
         order: toOrderDTO(order),
+        partnerLiveLocation,
+        deliveryOtp,
         events: events.map((e) => ({
           id: e._id!.toHexString(),
           eventType: e.eventType,

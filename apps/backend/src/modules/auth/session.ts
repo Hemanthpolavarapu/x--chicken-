@@ -9,15 +9,17 @@ export const COOKIE_NAMES = {
   CUSTOMER: "xc_customer_session",
   ADMIN: "xc_admin_session",
   VENDOR: "xc_vendor_session",
+  PARTNER: "xc_partner_session",
 } as const;
 
 const SESSION_TTL_MS = {
   CUSTOMER: 30 * 24 * 60 * 60 * 1000, // 30 days
   ADMIN: 7 * 24 * 60 * 60 * 1000, // 7 days
   VENDOR: 30 * 24 * 60 * 60 * 1000, // 30 days
+  PARTNER: 14 * 24 * 60 * 60 * 1000, // 14 days
 } as const;
 
-export type SessionScope = "ADMIN" | "CUSTOMER" | "VENDOR";
+export type SessionScope = "ADMIN" | "CUSTOMER" | "VENDOR" | "PARTNER";
 
 export function parseCookieHeader(cookieHeader: string | null, name: string): string | null {
   if (!cookieHeader) return null;
@@ -68,6 +70,7 @@ export async function createSession(params: {
   userId: ObjectId;
   role: UserRole;
   scope: SessionScope;
+  deviceLabel?: string;
   ip?: string;
   userAgent?: string;
 }): Promise<string> {
@@ -82,8 +85,10 @@ export async function createSession(params: {
     userId: params.userId,
     role: params.role,
     scope: params.scope,
+    ...(params.deviceLabel ? { deviceLabel: params.deviceLabel } : {}),
     ip: params.ip,
     userAgent: params.userAgent,
+    lastActiveAt: now,
     expiresAt,
     revokedAt: null,
     createdAt: now,
@@ -113,14 +118,21 @@ export async function validateSession(
   const user = await users.findOne({ _id: session.userId });
   if (!user || user.status !== "ACTIVE") return null;
 
-  // Sliding session renewal: extend expiry in background if less than 50% TTL remains
+  // Sliding session renewal & last-active update
   const ttl = SESSION_TTL_MS[expectedScope];
   const remaining = session.expiresAt.getTime() - Date.now();
-  if (remaining < ttl * 0.5) {
+  const lastActiveMs = session.lastActiveAt?.getTime() ?? 0;
+  if (remaining < ttl * 0.5 || Date.now() - lastActiveMs > 5 * 60 * 1000) {
+    const now = new Date();
     sessions
       .updateOne(
         { _id: session._id },
-        { $set: { expiresAt: new Date(Date.now() + ttl) } }
+        {
+          $set: {
+            lastActiveAt: now,
+            ...(remaining < ttl * 0.5 ? { expiresAt: new Date(Date.now() + ttl) } : {}),
+          },
+        }
       )
       .catch(() => {});
   }

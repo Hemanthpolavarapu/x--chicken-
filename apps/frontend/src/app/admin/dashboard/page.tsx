@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import type { AuthUser, OrderDTO, StoreDTO, VendorDTO } from "@x-chicken/shared";
 import { apiRequest, ApiClientError } from "@/lib/apiClient";
 import { PRODUCTS } from "@/data/products";
+import { AdminDeliveryPanel } from "./AdminDeliveryPanel";
 import {
   LayoutGrid,
   ClipboardList,
@@ -1658,30 +1659,34 @@ export default function AdminDashboardPage() {
 
           {/* DELIVERY TAB */}
           {activeNav === "delivery" && (
-            <div className="bg-white rounded-2xl border border-gray-200 p-6 space-y-4">
-              <h3 className="font-black text-base">Live Delivery &amp; Dispatch Status</h3>
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
-                <div className="p-3 rounded-xl bg-gray-50">
-                  <p className="text-gray-500">New</p>
-                  <p className="text-lg font-black">{metrics.newCount}</p>
-                </div>
-                <div className="p-3 rounded-xl bg-gray-50">
-                  <p className="text-gray-500">Preparing</p>
-                  <p className="text-lg font-black">{metrics.preparingCount}</p>
-                </div>
-                <div className="p-3 rounded-xl bg-gray-50">
-                  <p className="text-gray-500">Ready</p>
-                  <p className="text-lg font-black">{metrics.readyCount}</p>
-                </div>
-                <div className="p-3 rounded-xl bg-gray-50">
-                  <p className="text-gray-500">Dispatched</p>
-                  <p className="text-lg font-black">{metrics.dispatchedCount}</p>
-                </div>
-                <div className="p-3 rounded-xl bg-gray-50">
-                  <p className="text-gray-500">Delivered</p>
-                  <p className="text-lg font-black">{metrics.deliveredCount}</p>
+            <div className="space-y-6">
+              <div className="bg-white rounded-2xl border border-gray-200 p-6 space-y-4">
+                <h3 className="font-black text-base">Live Delivery &amp; Dispatch Status</h3>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+                  <div className="p-3 rounded-xl bg-gray-50">
+                    <p className="text-gray-500">New</p>
+                    <p className="text-lg font-black">{metrics.newCount}</p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-gray-50">
+                    <p className="text-gray-500">Preparing</p>
+                    <p className="text-lg font-black">{metrics.preparingCount}</p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-gray-50">
+                    <p className="text-gray-500">Ready</p>
+                    <p className="text-lg font-black">{metrics.readyCount}</p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-gray-50">
+                    <p className="text-gray-500">Dispatched</p>
+                    <p className="text-lg font-black">{metrics.dispatchedCount}</p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-gray-50">
+                    <p className="text-gray-500">Delivered</p>
+                    <p className="text-lg font-black">{metrics.deliveredCount}</p>
+                  </div>
                 </div>
               </div>
+
+              <AdminDeliveryPanel />
             </div>
           )}
 

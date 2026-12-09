@@ -1,5 +1,6 @@
 import { Db, ObjectId } from "mongodb";
 import type {
+  DeliveryDispatchStatus,
   DeliverySlotDTO,
   DispatchStatus,
   GeoPoint,
@@ -46,6 +47,9 @@ export interface StoreDocument {
   city: string;
   pincode: string;
   location: GeoPoint;
+  h3CellId?: string;
+  h3Resolution?: number;
+  h3AnalyticsCellId?: string;
   serviceRadiusKm: number;
   contactPhone: string;
   isOpen: boolean;
@@ -104,6 +108,28 @@ export interface OrderDocument {
   vendorId?: ObjectId;
   storeId?: ObjectId;
   storeName?: string;
+  partnerId?: ObjectId;
+  partnerName?: string;
+  partnerPhone?: string;
+  storeH3CellId?: string;
+  customerH3CellId?: string;
+  deliveryAssignmentId?: ObjectId;
+  deliveryDispatchStatus?: DeliveryDispatchStatus;
+  vendorPickupVerified?: boolean;
+  vendorPickupVerifiedAt?: Date;
+  vendorPickupVerifiedBy?: ObjectId;
+  deliveryOtpHash?: string;
+  deliveryOtpExpiresAt?: Date;
+  deliveryOtpAttempts?: number;
+  codCollected?: boolean;
+  codCollectedAmount?: number;
+  codCollectedAt?: Date;
+  pickedUpAt?: Date;
+  outForDeliveryAt?: Date;
+  deliveredAt?: Date;
+  failedDeliveryReason?: string;
+  returnReason?: string;
+  returnedAt?: Date;
   status: OrderStatus;
   dispatchStatus: DispatchStatus;
   items: OrderItemDTO[];
@@ -204,6 +230,7 @@ export async function ensurePhase3Indexes(db: Db): Promise<void> {
         db.collection(PHASE3_COLLECTIONS.STORES).createIndexes([
           { key: { vendorId: 1 }, unique: true },
           { key: { location: "2dsphere" } },
+          { key: { h3CellId: 1, isOnline: 1 }, name: "idx_stores_h3_online" },
           { key: { isOnline: 1, isOpen: 1, activeOrderCount: 1 } },
         ]),
         db.collection(PHASE3_COLLECTIONS.PRODUCTS).createIndexes([
@@ -219,6 +246,8 @@ export async function ensurePhase3Indexes(db: Db): Promise<void> {
           { key: { idempotencyKey: 1 }, unique: true },
           { key: { customerId: 1, createdAt: -1 } },
           { key: { vendorId: 1, status: 1, createdAt: -1 } },
+          { key: { partnerId: 1, status: 1, createdAt: -1 } },
+          { key: { status: 1, deliveryDispatchStatus: 1, createdAt: -1 } },
           { key: { status: 1, createdAt: -1 } },
           { key: { status: 1, scheduledDispatched: 1, scheduledDispatchAt: 1 } },
         ]),

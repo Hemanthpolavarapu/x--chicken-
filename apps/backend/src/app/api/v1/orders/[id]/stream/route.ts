@@ -80,7 +80,7 @@ export async function GET(
             if (closed) return;
             const doc = await ordersCol.findOne({ _id: orderId, customerId: auth.user._id! });
             if (!doc || closed) return;
-            const stamp = `${doc.status}:${doc.updatedAt.toISOString()}`;
+            const stamp = `${doc.status}:${doc.updatedAt.toISOString()}:${doc.partnerId?.toHexString() ?? ""}`;
             if (stamp !== lastUpdatedAt) {
               lastUpdatedAt = stamp;
               sendEvent("order_update", toOrderDTO(doc));

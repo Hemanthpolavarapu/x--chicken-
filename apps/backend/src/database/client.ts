@@ -1,5 +1,5 @@
 import dns from "node:dns";
-import { MongoClient, Db, Collection, Document, MongoClientOptions } from "mongodb";
+import { MongoClient, type Db, type Collection, type Document, type MongoClientOptions } from "mongodb";
 import { getServerEnv, isMongoConfigured } from "@/config/env";
 import { ensureAuthIndexes } from "@/database/collections";
 

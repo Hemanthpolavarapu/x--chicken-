@@ -37,13 +37,43 @@ export function handleCorsPreflight(request: Request): NextResponse {
   return applyCorsHeaders(request, res);
 }
 
+function extractOrigin(urlValue: string | null): string | null {
+  if (!urlValue) return null;
+  try {
+    return new URL(urlValue).origin.replace(/\/+$/, "");
+  } catch {
+    return null;
+  }
+}
+
 /**
  * CSRF protection for cookie-authenticated state-changing requests.
- * Rejects requests bearing an untrusted Origin header.
+ * Rejects cross-site Fetch metadata, untrusted Origin headers, or untrusted Referer origins.
+ * In production, requests must carry an allowed Origin or Referer when cookies may be attached.
  */
 export function assertTrustedOrigin(request: Request): void {
+  const secFetchSite = request.headers.get("sec-fetch-site")?.toLowerCase();
+  if (secFetchSite === "cross-site") {
+    throw new ApiError("FORBIDDEN", "Cross-site requests are not permitted", 403);
+  }
+
   const origin = request.headers.get("origin");
-  if (origin && !isOriginAllowed(origin)) {
-    throw new ApiError("FORBIDDEN", "Untrusted request origin", 403);
+  if (origin) {
+    if (!isOriginAllowed(origin)) {
+      throw new ApiError("FORBIDDEN", "Untrusted request origin", 403);
+    }
+    return;
+  }
+
+  const refererOrigin = extractOrigin(request.headers.get("referer"));
+  if (refererOrigin) {
+    if (!isOriginAllowed(refererOrigin)) {
+      throw new ApiError("FORBIDDEN", "Untrusted request referer", 403);
+    }
+    return;
+  }
+
+  if (process.env.NODE_ENV === "production" && request.headers.get("cookie")) {
+    throw new ApiError("FORBIDDEN", "Missing trusted origin header", 403);
   }
 }

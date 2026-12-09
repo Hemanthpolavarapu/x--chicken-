@@ -8,6 +8,8 @@
     "start": "next start -p 4000",
     "typecheck": "tsc --noEmit",
     "lint": "eslint",
+    "test": "node --import ./tests/alias-loader.mjs --test tests/*.test.ts",
+    "migrate:delivery": "node scripts/migrate-delivery-partner.mjs",
     "provision:admin": "node scripts/provision-admin.mjs",
     "provision:test-vendor": "node scripts/provision-test-vendor.mjs",
     "cleanup:test-orders": "node scripts/cleanup-test-orders.mjs"
@@ -15,6 +17,7 @@
   "dependencies": {
     "@x-chicken/shared": "workspace:*",
     "bcryptjs": "^3.0.2",
+    "h3-js": "4.5.0",
     "mongodb": "^7.9.1",
     "next": "16.4.6",
     "react": "19.3.0",

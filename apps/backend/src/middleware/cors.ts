@@ -48,21 +48,22 @@ function extractOrigin(urlValue: string | null): string | null {
 
 /**
  * CSRF protection for cookie-authenticated state-changing requests.
- * Rejects cross-site Fetch metadata, untrusted Origin headers, or untrusted Referer origins.
+ * Allows requests from explicitly allowlisted Origin headers (even across sites),
+ * and otherwise rejects cross-site Fetch metadata or untrusted Referer origins.
  * In production, requests must carry an allowed Origin or Referer when cookies may be attached.
  */
 export function assertTrustedOrigin(request: Request): void {
-  const secFetchSite = request.headers.get("sec-fetch-site")?.toLowerCase();
-  if (secFetchSite === "cross-site") {
-    throw new ApiError("FORBIDDEN", "Cross-site requests are not permitted", 403);
-  }
-
   const origin = request.headers.get("origin");
   if (origin) {
     if (!isOriginAllowed(origin)) {
       throw new ApiError("FORBIDDEN", "Untrusted request origin", 403);
     }
     return;
+  }
+
+  const secFetchSite = request.headers.get("sec-fetch-site")?.toLowerCase();
+  if (secFetchSite === "cross-site") {
+    throw new ApiError("FORBIDDEN", "Cross-site requests are not permitted", 403);
   }
 
   const refererOrigin = extractOrigin(request.headers.get("referer"));

@@ -133,6 +133,12 @@ test("CSRF/CORS origin validation rejects cross-site and untrusted origins", () 
   });
   assert.doesNotThrow(() => assertTrustedOrigin(goodReq));
 
+  const allowedCrossSiteReq = new Request("http://localhost:4000/api/v1/auth/login", {
+    method: "POST",
+    headers: { origin: "http://localhost:3000", "sec-fetch-site": "cross-site" },
+  });
+  assert.doesNotThrow(() => assertTrustedOrigin(allowedCrossSiteReq));
+
   const crossSiteReq = new Request("http://localhost:4000/api/v1/orders", {
     method: "POST",
     headers: { "sec-fetch-site": "cross-site" },

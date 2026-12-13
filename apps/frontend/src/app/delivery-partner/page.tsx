@@ -378,14 +378,23 @@ export default function DeliveryPartnerApp() {
               </div>
               <div className="text-center space-y-1">
                 <h1 className="text-lg font-extrabold text-gray-900">
-                  {authError.status === 401
+                  {authError.status === 401 ||
+                  (authError.status === 403 &&
+                    authError.message === "Insufficient permissions")
                     ? "Delivery Partner Sign In"
                     : "Partner Access Unavailable"}
                 </h1>
-                <p className="text-xs text-gray-500 leading-relaxed">{authError.message}</p>
+                <p className="text-xs text-gray-500 leading-relaxed">
+                  {authError.status === 403 &&
+                  authError.message === "Insufficient permissions"
+                    ? "Sign in with your delivery partner account to continue."
+                    : authError.message}
+                </p>
               </div>
 
-              {authError.status === 401 && (
+              {(authError.status === 401 ||
+                (authError.status === 403 &&
+                  authError.message === "Insufficient permissions")) && (
                 <form
                   onSubmit={async (e) => {
                     e.preventDefault();
@@ -470,7 +479,9 @@ export default function DeliveryPartnerApp() {
                 <span>Retry Session Check</span>
               </button>
 
-              {authError.status === 401 && (
+              {(authError.status === 401 ||
+                (authError.status === 403 &&
+                  authError.message === "Insufficient permissions")) && (
                 <p className="text-center text-xs text-gray-500">
                   New delivery partner?{" "}
                   <Link

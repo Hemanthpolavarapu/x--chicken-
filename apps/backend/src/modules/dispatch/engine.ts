@@ -13,6 +13,7 @@ import {
 } from "@/database/phase3Collections";
 import { ApiError } from "@/lib/apiResponse";
 import { createNotification, recordOrderEvent } from "@/modules/notifications/service";
+import { dispatchDeliveryPartnerForOrder } from "@/modules/delivery/dispatchService";
 import { invalidateVendorStoreCache } from "@/modules/vendor/service";
 
 interface CandidateStoreResult extends StoreDocument {
@@ -598,6 +599,10 @@ export async function acceptVendorOffer(input: {
       orderId: assignedOrder._id!,
     }),
   ]);
+
+  await dispatchDeliveryPartnerForOrder(assignedOrder._id!).catch((err) => {
+    console.error("[Dispatch] Rider dispatch after vendor accept failed:", err);
+  });
 
   return assignedOrder;
 }

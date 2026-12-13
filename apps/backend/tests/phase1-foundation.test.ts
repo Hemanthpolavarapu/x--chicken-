@@ -74,6 +74,9 @@ test("Shared delivery partner Zod validators enforce strict formats", () => {
 
 test("Order state machine enforces actor permissions and prevents vendor bypass", () => {
   assert.doesNotThrow(() =>
+    assertValidOrderTransition("ASSIGNED", "ASSIGNED_TO_PARTNER", "SYSTEM", false)
+  );
+  assert.doesNotThrow(() =>
     assertValidOrderTransition("READY_FOR_PICKUP", "ASSIGNED_TO_PARTNER", "SYSTEM", false)
   );
   assert.doesNotThrow(() =>

@@ -27,7 +27,7 @@ const ACTIVE_HEARTBEAT_INTERVAL_MS = 10_000;
 const IDLE_MIN_SYNC_INTERVAL_MS = 30_000;
 const IDLE_HEARTBEAT_INTERVAL_MS = 45_000;
 const MIN_MOVEMENT_METERS = 20;
-const MAX_ACCEPTABLE_ACCURACY_METERS = 200;
+const MAX_ACCEPTABLE_ACCURACY_METERS = 1000;
 const STALE_GPS_THRESHOLD_MS = 120_000;
 const MAX_BUFFER_QUEUE = 15;
 
@@ -75,11 +75,11 @@ export function usePartnerGpsTracker(options: {
   const [currentCoords, setCurrentCoords] = useState<TrackedCoords | null>(() =>
     initialLocation
       ? {
-          lat: initialLocation.lat,
-          lng: initialLocation.lng,
-          accuracyMeters: initialLocation.accuracyMeters ?? 0,
-          recordedAt: initialLocation.recordedAt,
-        }
+        lat: initialLocation.lat,
+        lng: initialLocation.lng,
+        accuracyMeters: initialLocation.accuracyMeters ?? 0,
+        recordedAt: initialLocation.recordedAt,
+      }
       : null
   );
   const [currentH3CellId, setCurrentH3CellId] = useState<string | undefined>(
@@ -350,19 +350,19 @@ export function usePartnerGpsTracker(options: {
   const effectiveGpsStatus: GpsStatus = !enabled
     ? "idle"
     : typeof navigator !== "undefined" && !("geolocation" in navigator)
-    ? "unsupported"
-    : gpsStatus;
+      ? "unsupported"
+      : gpsStatus;
 
   const effectiveGpsError = !enabled
     ? null
     : typeof navigator !== "undefined" && !("geolocation" in navigator)
-    ? "Geolocation is unavailable on this device."
-    : gpsError;
+      ? "Geolocation is unavailable on this device."
+      : gpsError;
 
   const isGpsStale = Boolean(
     enabled &&
-      lastSyncedAt &&
-      nowMs - new Date(lastSyncedAt).getTime() > STALE_GPS_THRESHOLD_MS
+    lastSyncedAt &&
+    nowMs - new Date(lastSyncedAt).getTime() > STALE_GPS_THRESHOLD_MS
   );
 
   return {

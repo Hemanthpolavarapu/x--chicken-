@@ -225,6 +225,12 @@ export async function findEligiblePartnersForOrder(
   };
 }
 
+const PARTNER_DISPATCHABLE_STATUSES = ["ASSIGNED", "PREPARING", "READY_FOR_PICKUP"] as const;
+
+function isPartnerDispatchableStatus(status: string): boolean {
+  return (PARTNER_DISPATCHABLE_STATUSES as readonly string[]).includes(status);
+}
+
 export async function dispatchDeliveryPartnerForOrder(orderId: ObjectId): Promise<{
   dispatched: boolean;
   offerId?: string;
@@ -242,8 +248,8 @@ export async function dispatchDeliveryPartnerForOrder(orderId: ObjectId): Promis
     return { dispatched: false, reason: "Order or store not found" };
   }
 
-  // Only dispatch when eligible for rider pickup and no partner assigned yet
-  if (order.status !== "READY_FOR_PICKUP" || order.partnerId) {
+  // Dispatch once vendor has accepted (ASSIGNED / PREPARING / READY_FOR_PICKUP) and no partner assigned yet
+  if (!isPartnerDispatchableStatus(order.status) || order.partnerId) {
     return { dispatched: false, reason: `Order status ${order.status} is not eligible` };
   }
 
@@ -275,7 +281,11 @@ export async function dispatchDeliveryPartnerForOrder(orderId: ObjectId): Promis
     );
     await Promise.all([
       ordersCol.updateOne(
-        { _id: orderId, status: "READY_FOR_PICKUP", partnerId: { $exists: false } },
+        {
+          _id: orderId,
+          status: { $in: [...PARTNER_DISPATCHABLE_STATUSES] },
+          partnerId: { $exists: false },
+        },
         { $set: { deliveryDispatchStatus: "FAILED", updatedAt: now } }
       ),
       db.collection<DeliveryDispatchAttemptDocument>(DELIVERY_COLLECTIONS.DELIVERY_DISPATCH_ATTEMPTS).insertOne({
@@ -668,7 +678,7 @@ export async function acceptDeliveryOffer(input: {
   invalidatePartnerCache(input.partner.userId.toHexString());
 
   const existingOrder = await ordersCol.findOne({ _id: claimedOffer.orderId });
-  if (!existingOrder || existingOrder.status !== "READY_FOR_PICKUP" || existingOrder.partnerId) {
+  if (!existingOrder || !isPartnerDispatchableStatus(existingOrder.status) || existingOrder.partnerId) {
     await Promise.all([
       partnersCol.updateOne(
         { _id: input.partner._id!, activeDeliveryCount: { $gt: 0 } },
@@ -698,7 +708,7 @@ export async function acceptDeliveryOffer(input: {
   const assignedOrder = await ordersCol.findOneAndUpdate(
     {
       _id: claimedOffer.orderId,
-      status: "READY_FOR_PICKUP",
+      status: { $in: [...PARTNER_DISPATCHABLE_STATUSES] },
       partnerId: { $exists: false },
     },
     {

@@ -70,10 +70,10 @@ try {
     // Remove partner-specific fields and indexes from orders if empty/safe
     const ordersCol = db.collection("orders");
     for (const idxName of ["partnerId_1_status_1_createdAt_-1", "status_1_deliveryDispatchStatus_1_createdAt_-1"]) {
-      await ordersCol.dropIndex(idxName).catch(() => {});
+      await ordersCol.dropIndex(idxName).catch(() => { });
     }
     const usersCol = db.collection("users");
-    await usersCol.dropIndex("uniq_partner_phone").catch(() => {});
+    await usersCol.dropIndex("uniq_partner_phone").catch(() => { });
 
     console.log("Rollback completed.");
   } else {
@@ -211,7 +211,7 @@ try {
           maxH3Rings: 5,
           offerBatchSize: 3,
           riderSearchRadiusKm: 5,
-          offerExpirySec: 45,
+          offerExpirySec: 75,
           maxOfferAttempts: 5,
           basePayAmount: 30,
           perKmRate: 10,

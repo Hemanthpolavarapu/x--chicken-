@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   Star,
   PhoneCall,
+  LogOut,
 } from "lucide-react";
 import type { DeliveryPartnerDTO } from "@x-chicken/shared";
 
@@ -22,6 +23,7 @@ interface SideMenuDrawerProps {
   onNavigateIncentives: () => void;
   onOpenHelp: () => void;
   onOpenProfile: () => void;
+  onLogout?: () => void;
 }
 
 export function SideMenuDrawer({
@@ -32,6 +34,7 @@ export function SideMenuDrawer({
   onNavigateIncentives,
   onOpenHelp,
   onOpenProfile,
+  onLogout,
 }: SideMenuDrawerProps) {
   useEffect(() => {
     document.body.style.overflow = isOpen ? "hidden" : "";
@@ -183,6 +186,17 @@ export function SideMenuDrawer({
               Authenticated session active for {partner.phone}.
             </p>
           </div>
+
+          {onLogout && (
+            <button
+              type="button"
+              onClick={onLogout}
+              className="w-full flex items-center justify-center gap-2 p-2.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[#D11243] text-xs font-bold cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>Sign Out</span>
+            </button>
+          )}
         </div>
       </div>
     </div>

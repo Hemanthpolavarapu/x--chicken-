@@ -1,8 +1,14 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import dynamic from "next/dynamic";
-import type { DeliveryAssignmentDTO, DeliveryPartnerDTO, PartnerDashboardDTO } from "@x-chicken/shared";
+import { loginSchema } from "@x-chicken/shared";
+import type {
+  DeliveryAssignmentDTO,
+  DeliveryPartnerDTO,
+  PartnerDashboardDTO,
+} from "@x-chicken/shared";
 import { apiRequest, ApiClientError, getApiBaseUrl } from "@/lib/apiClient";
 import { DeliveryHeader } from "./components/DeliveryHeader";
 import { EarningsCollapsible } from "./components/EarningsCollapsible";
@@ -10,7 +16,7 @@ import { PartnerGreeting } from "./components/PartnerGreeting";
 import { BottomNav } from "./components/BottomNav";
 import { SideMenuDrawer } from "./components/SideMenuDrawer";
 import { usePartnerGpsTracker } from "./hooks/usePartnerGpsTracker";
-import { AlertCircle, Lock, RefreshCw, Smartphone, Monitor, WifiOff } from "lucide-react";
+import { AlertCircle, Lock, LogIn, Mail, RefreshCw, Smartphone, Monitor, WifiOff } from "lucide-react";
 
 const EarningsView = dynamic(
   () => import("./components/EarningsView").then((m) => m.EarningsView),
@@ -69,6 +75,10 @@ export default function DeliveryPartnerApp() {
   const [isTogglingDuty, setIsTogglingDuty] = useState(false);
   const [submittingOfferId, setSubmittingOfferId] = useState<string | null>(null);
   const [isOffline, setIsOffline] = useState(false);
+  const [loginEmail, setLoginEmail] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [loggingIn, setLoggingIn] = useState(false);
 
   const loadDashboard = useCallback(async () => {
     setActionError(null);
@@ -362,27 +372,115 @@ export default function DeliveryPartnerApp() {
           </div>
         ) : authError ? (
           <div className="min-h-[70vh] flex items-center justify-center p-6">
-            <div className="w-full max-w-sm bg-white rounded-3xl border border-gray-200 p-6 text-center space-y-4 shadow-xs">
+            <div className="w-full max-w-sm bg-white rounded-3xl border border-gray-200 p-6 space-y-4 shadow-xs">
               <div className="w-14 h-14 rounded-2xl bg-red-50 text-[#D11243] flex items-center justify-center mx-auto">
                 <Lock className="w-7 h-7" />
               </div>
-              <h1 className="text-lg font-extrabold text-gray-900">
-                {authError.status === 401
-                  ? "Partner Session Required"
-                  : "Partner Access Unavailable"}
-              </h1>
-              <p className="text-xs text-gray-500 leading-relaxed">{authError.message}</p>
+              <div className="text-center space-y-1">
+                <h1 className="text-lg font-extrabold text-gray-900">
+                  {authError.status === 401
+                    ? "Delivery Partner Sign In"
+                    : "Partner Access Unavailable"}
+                </h1>
+                <p className="text-xs text-gray-500 leading-relaxed">{authError.message}</p>
+              </div>
+
+              {authError.status === 401 && (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setLoginError(null);
+                    const parsed = loginSchema.safeParse({
+                      email: loginEmail,
+                      password: loginPassword,
+                    });
+                    if (!parsed.success) {
+                      setLoginError(parsed.error.issues[0]?.message || "Invalid credentials");
+                      return;
+                    }
+                    setLoggingIn(true);
+                    try {
+                      await apiRequest("/api/v1/delivery/partner/auth/login", {
+                        method: "POST",
+                        body: JSON.stringify(parsed.data),
+                      });
+                      setLoginPassword("");
+                      setLoading(true);
+                      await loadDashboard();
+                    } catch (err) {
+                      setLoginError(
+                        err instanceof ApiClientError ? err.message : "Sign in failed"
+                      );
+                    } finally {
+                      setLoggingIn(false);
+                    }
+                  }}
+                  className="space-y-3 text-left"
+                >
+                  {loginError && (
+                    <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-[#D11243]">
+                      {loginError}
+                    </div>
+                  )}
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-gray-700">Email</label>
+                    <div className="relative">
+                      <Mail className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="email"
+                        required
+                        value={loginEmail}
+                        onChange={(e) => setLoginEmail(e.target.value)}
+                        placeholder="partner@xchicken.com"
+                        className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-gray-200 text-xs text-gray-900 focus:outline-none focus:border-[#D11243]"
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-gray-700">Password</label>
+                    <input
+                      type="password"
+                      required
+                      value={loginPassword}
+                      onChange={(e) => setLoginPassword(e.target.value)}
+                      placeholder="Enter your password"
+                      className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-xs text-gray-900 focus:outline-none focus:border-[#D11243]"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={loggingIn}
+                    className="w-full py-2.5 px-4 rounded-xl bg-[#D11243] hover:bg-[#B00E37] disabled:opacity-60 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <LogIn className="w-3.5 h-3.5" />
+                    <span>{loggingIn ? "Signing in..." : "Sign In"}</span>
+                  </button>
+                </form>
+              )}
+
               <button
                 type="button"
                 onClick={() => {
                   setLoading(true);
                   void loadDashboard();
                 }}
-                className="w-full py-2.5 px-4 rounded-xl bg-[#D11243] hover:bg-[#B00E37] text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-2 px-4 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>Retry Session Check</span>
               </button>
+
+              {authError.status === 401 && (
+                <p className="text-center text-xs text-gray-500">
+                  New delivery partner?{" "}
+                  <Link
+                    href="/delivery-partner/signup"
+                    className="font-bold text-[#D11243] hover:underline"
+                  >
+                    Create an account
+                  </Link>
+                </p>
+              )}
             </div>
           </div>
         ) : !dashboard ? (
@@ -545,6 +643,18 @@ export default function DeliveryPartnerApp() {
               onOpenProfile={() => {
                 setIsDrawerOpen(false);
                 setIsProfileOpen(true);
+              }}
+              onLogout={() => {
+                setIsDrawerOpen(false);
+                void apiRequest("/api/v1/delivery/partner/auth/logout", { method: "POST" })
+                  .catch(() => {})
+                  .finally(() => {
+                    setDashboard(null);
+                    setAuthError({
+                      status: 401,
+                      message: "Signed out. Please sign in to continue.",
+                    });
+                  });
               }}
             />
 

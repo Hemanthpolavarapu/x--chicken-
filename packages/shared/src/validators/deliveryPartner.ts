@@ -52,6 +52,31 @@ export const registerPartnerSchema = z.object({
   otp: otpCodeSchema,
 });
 
+export const signupPartnerSchema = z.object({
+  fullName: z.string().trim().min(2, "Full name is required").max(80),
+  email: emailSchema,
+  phone: indianMobileSchema,
+  password: passwordSchema,
+  city: z.string().trim().min(2, "City is required").max(80).optional().or(z.literal("")),
+  pincode: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, "Enter a valid 6-digit pincode")
+    .optional()
+    .or(z.literal("")),
+  vehicleType: vehicleTypeSchema.default("BIKE"),
+  vehicleRegistrationNumber: z
+    .string()
+    .trim()
+    .min(4, "Enter a valid vehicle registration number")
+    .max(20)
+    .transform((v) => v.toUpperCase().replace(/\s+/g, ""))
+    .optional()
+    .or(z.literal("")),
+});
+
+export type SignupPartnerInput = z.infer<typeof signupPartnerSchema>;
+
 export const loginPartnerPasswordSchema = z.object({
   phone: indianMobileSchema,
   password: z.string().min(1, "Password is required").max(128),

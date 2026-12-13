@@ -125,11 +125,14 @@ export async function authenticateUser(
     );
   }
 
-  // Enforce strict role separation between Admin and Customer login endpoints
+  // Enforce strict role separation between Admin, Customer, and Delivery Partner login endpoints
   if (expectedScope === "ADMIN" && user.role !== USER_ROLES.ADMIN) {
     throw new ApiError("UNAUTHORIZED", "Invalid email or password", 401);
   }
   if (expectedScope === "CUSTOMER" && user.role !== USER_ROLES.CUSTOMER) {
+    throw new ApiError("UNAUTHORIZED", "Invalid email or password", 401);
+  }
+  if (expectedScope === "PARTNER" && user.role !== USER_ROLES.DELIVERY_PARTNER) {
     throw new ApiError("UNAUTHORIZED", "Invalid email or password", 401);
   }
 

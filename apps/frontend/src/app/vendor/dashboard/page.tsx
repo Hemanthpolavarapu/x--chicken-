@@ -35,6 +35,7 @@ import {
   RefreshCw,
   Search,
   Copy,
+  MapPin,
 } from "lucide-react";
 
 interface VendorOrdersResponse {
@@ -117,6 +118,7 @@ export default function VendorDashboardPage() {
     []
   );
 
+  const [locatingStore, setLocatingStore] = useState(false);
   const [storeForm, setStoreForm] = useState({
     storeName: "",
     addressLine: "",
@@ -327,6 +329,55 @@ export default function VendorDashboardPage() {
     } catch (err) {
       showNotice(err instanceof Error ? err.message : "Failed to save store settings.", true);
     }
+  };
+
+  const handlePickCurrentLocation = () => {
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+      showNotice("Geolocation is not supported in this browser.", true);
+      return;
+    }
+
+    setLocatingStore(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        setStoreForm((prev) => ({
+          ...prev,
+          lat: String(lat),
+          lng: String(lng),
+        }));
+
+        try {
+          const res = await apiRequest<{ vendor: VendorDTO; store: StoreDTO }>(
+            "/api/v1/vendor/store",
+            {
+              method: "PATCH",
+              body: JSON.stringify({ coordinates: { lat, lng } }),
+            }
+          );
+          setStore(res.store);
+          showNotice("Store location updated to your current GPS coordinates.");
+        } catch (err) {
+          showNotice(
+            err instanceof Error ? err.message : "Failed to save current store location.",
+            true
+          );
+        } finally {
+          setLocatingStore(false);
+        }
+      },
+      (err) => {
+        setLocatingStore(false);
+        showNotice(
+          err.code === err.PERMISSION_DENIED
+            ? "Location permission denied. Please allow location access in your browser."
+            : err.message || "Unable to fetch current location.",
+          true
+        );
+      },
+      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 5_000 }
+    );
   };
 
   const handleAcceptOffer = async (offerId: string) => {
@@ -1522,6 +1573,24 @@ export default function VendorDashboardPage() {
                   onChange={(e) => setStoreForm({ ...storeForm, addressLine: e.target.value })}
                   className="w-full px-3 py-2 text-xs rounded-xl border border-gray-200"
                 />
+              </div>
+
+              <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 pt-1">
+                <div>
+                  <div className="text-xs font-bold text-gray-800">Store Coordinates</div>
+                  <p className="text-[11px] text-gray-500">
+                    Use your current browser GPS location or enter coordinates manually.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handlePickCurrentLocation}
+                  disabled={locatingStore}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[#D11243] text-xs font-bold disabled:opacity-60 cursor-pointer"
+                >
+                  <MapPin className="w-3.5 h-3.5" />
+                  <span>{locatingStore ? "Detecting location..." : "Use Current Location"}</span>
+                </button>
               </div>
 
               <div>

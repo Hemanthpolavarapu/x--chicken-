@@ -24,7 +24,8 @@ import { getVendorAndStoreByUserId } from "@/modules/vendor/service";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const PICKUP_VERIFIABLE_STATUSES = new Set([
+const PICKUP_VERIFIABLE_ORDER_STATUSES = new Set([
+  "READY_FOR_PICKUP",
   "ASSIGNED_TO_PARTNER",
   "PARTNER_ACCEPTED",
   "ARRIVED_AT_STORE",
@@ -55,8 +56,8 @@ export async function POST(
       throw new ApiError("BAD_REQUEST", "Invalid order ID.", 400);
     }
 
-    const body = await request.json().catch(() => null);
-    const parsed = vendorPickupVerifySchema.safeParse(body);
+    const body = await request.json().catch(() => ({}));
+    const parsed = vendorPickupVerifySchema.safeParse(body ?? {});
     if (!parsed.success) {
       throw new ApiError(
         "VALIDATION_ERROR",
@@ -93,14 +94,16 @@ export async function POST(
       );
     }
 
-    const submittedNum = parsed.data.orderNumber.trim().replace(/^#/, "").toUpperCase();
-    const actualNum = existing.orderNumber.trim().replace(/^#/, "").toUpperCase();
-    if (submittedNum !== actualNum) {
-      throw new ApiError(
-        "BAD_REQUEST",
-        `Order ID mismatch. Expected ${existing.orderNumber}.`,
-        400
-      );
+    if (parsed.data.orderNumber) {
+      const submittedNum = parsed.data.orderNumber.trim().replace(/^#/, "").toUpperCase();
+      const actualNum = existing.orderNumber.trim().replace(/^#/, "").toUpperCase();
+      if (submittedNum !== actualNum) {
+        throw new ApiError(
+          "BAD_REQUEST",
+          `Order ID mismatch. Expected ${existing.orderNumber}.`,
+          400
+        );
+      }
     }
 
     if (parsed.data.partnerId && parsed.data.partnerId !== existing.partnerId.toHexString()) {
@@ -111,16 +114,37 @@ export async function POST(
       );
     }
 
-    if (!PICKUP_VERIFIABLE_STATUSES.has(existing.status)) {
+    if (!PICKUP_VERIFIABLE_ORDER_STATUSES.has(existing.status)) {
       throw new ApiError(
         "CONFLICT",
-        `Order in status ${existing.status} cannot be verified for handover.`,
+        "Order must be marked Ready for Pickup before handover.",
+        409
+      );
+    }
+
+    const assignment = await assignmentsCol.findOne(
+      existing.deliveryAssignmentId
+        ? { _id: existing.deliveryAssignmentId, partnerId: existing.partnerId }
+        : { orderId: existing._id!, partnerId: existing.partnerId }
+    );
+    const partnerAssignmentStatus = assignment?.status ?? existing.status;
+
+    if (partnerAssignmentStatus !== "ARRIVED_AT_STORE") {
+      throw new ApiError(
+        "CONFLICT",
+        "Delivery partner must arrive at the store before handover.",
         409
       );
     }
 
     if (existing.vendorPickupVerified) {
-      return applyCorsHeaders(request, apiSuccess({ order: toVendorOrderDTO(existing), alreadyVerified: true }));
+      return applyCorsHeaders(
+        request,
+        apiSuccess({
+          order: toVendorOrderDTO(existing, assignment?.status),
+          alreadyVerified: true,
+        })
+      );
     }
 
     const now = new Date();
@@ -197,7 +221,10 @@ export async function POST(
       }),
     ]);
 
-    return applyCorsHeaders(request, apiSuccess({ order: toVendorOrderDTO(updatedOrder) }));
+    return applyCorsHeaders(
+      request,
+      apiSuccess({ order: toVendorOrderDTO(updatedOrder, assignment?.status) })
+    );
   } catch (error) {
     return applyCorsHeaders(request, handleApiError(error));
   }

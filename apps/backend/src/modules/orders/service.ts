@@ -1,4 +1,11 @@
-import type { CreateOrderInput, DeliverySlotDTO, OrderDTO, OrderItemDTO, VendorOrderDTO } from "@x-chicken/shared";
+import type {
+  CreateOrderInput,
+  DeliveryAssignmentStatus,
+  DeliverySlotDTO,
+  OrderDTO,
+  OrderItemDTO,
+  VendorOrderDTO,
+} from "@x-chicken/shared";
 import { getCollection } from "@/database/client";
 import {
   OrderDocument,
@@ -80,7 +87,10 @@ export function toOrderDTO(doc: OrderDocument): OrderDTO {
   };
 }
 
-export function toVendorOrderDTO(doc: OrderDocument): VendorOrderDTO {
+export function toVendorOrderDTO(
+  doc: OrderDocument,
+  partnerAssignmentStatus?: DeliveryAssignmentStatus
+): VendorOrderDTO {
   return {
     id: doc._id!.toHexString(),
     orderNumber: doc.orderNumber,
@@ -91,6 +101,7 @@ export function toVendorOrderDTO(doc: OrderDocument): VendorOrderDTO {
     partnerId: doc.partnerId?.toHexString(),
     partnerName: doc.partnerName,
     partnerPhone: doc.partnerPhone,
+    ...(partnerAssignmentStatus ? { partnerAssignmentStatus } : {}),
     vendorPickupVerified: Boolean(doc.vendorPickupVerified),
     vendorPickupVerifiedAt: doc.vendorPickupVerifiedAt?.toISOString(),
     deliveryDispatchStatus: doc.deliveryDispatchStatus,

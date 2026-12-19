@@ -21,14 +21,6 @@ import {
   ChevronRight,
 } from "lucide-react";
 
-interface OrderEventItem {
-  id: string;
-  eventType: string;
-  message: string;
-  actorRole: string;
-  createdAt: string;
-}
-
 interface OrdersPagination {
   page: number;
   limit: number;
@@ -77,7 +69,6 @@ export function CustomerOrdersSection() {
   const [error, setError] = useState<string | null>(null);
 
   const [trackedOrder, setTrackedOrder] = useState<OrderDTO | null>(null);
-  const [trackedEvents, setTrackedEvents] = useState<OrderEventItem[]>([]);
   const [trackedPartnerLoc, setTrackedPartnerLoc] = useState<{
     lat: number;
     lng: number;
@@ -88,7 +79,6 @@ export function CustomerOrdersSection() {
   const [ratingComment, setRatingComment] = useState("");
   const [ratingSubmitting, setRatingSubmitting] = useState(false);
   const [ratingSuccess, setRatingSuccess] = useState<string | null>(null);
-  const [trackingLoading, setTrackingLoading] = useState(false);
 
   const productImages = useMemo(
     () => new Map(PRODUCTS.map((p) => [p.id, p.image])),
@@ -157,7 +147,7 @@ export function CustomerOrdersSection() {
         setOrders((prev) =>
           prev.map((o) =>
             o.id === updated.id &&
-            (o.status !== updated.status || o.updatedAt !== updated.updatedAt)
+              (o.status !== updated.status || o.updatedAt !== updated.updatedAt)
               ? updated
               : o
           )
@@ -178,27 +168,21 @@ export function CustomerOrdersSection() {
 
   const handleOpenTracking = async (order: OrderDTO) => {
     setTrackedOrder(order);
-    setTrackedEvents([]);
     setTrackedPartnerLoc(null);
     setTrackedDeliveryOtp(null);
     setRatingSuccess(null);
     setRatingComment("");
-    setTrackingLoading(true);
     try {
       const res = await apiRequest<{
         order: OrderDTO;
         partnerLiveLocation?: { lat: number; lng: number; recordedAt: string } | null;
         deliveryOtp?: string | null;
-        events: OrderEventItem[];
       }>(`/api/v1/orders/${order.id}`);
       setTrackedOrder(res.order);
       setTrackedPartnerLoc(res.partnerLiveLocation ?? null);
       setTrackedDeliveryOtp(res.deliveryOtp ?? null);
-      setTrackedEvents(res.events);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load order tracking.");
-    } finally {
-      setTrackingLoading(false);
     }
   };
 
@@ -230,11 +214,10 @@ export function CustomerOrdersSection() {
       });
       await loadOrders(pagination.page);
       if (trackedOrder?.id === orderId) {
-        const refreshed = await apiRequest<{ order: OrderDTO; events: OrderEventItem[] }>(
+        const refreshed = await apiRequest<{ order: OrderDTO }>(
           `/api/v1/orders/${orderId}`
         );
         setTrackedOrder(refreshed.order);
-        setTrackedEvents(refreshed.events);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not cancel order.");
@@ -405,14 +388,14 @@ export function CustomerOrdersSection() {
                   {["PENDING", "SEARCHING", "OFFERED", "NO_VENDOR_AVAILABLE"].includes(
                     order.status
                   ) && (
-                    <button
-                      type="button"
-                      onClick={() => handleCancelOrder(order.id)}
-                      className="px-3 py-1.5 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 font-bold flex items-center gap-1 cursor-pointer"
-                    >
-                      <XCircle className="w-3.5 h-3.5" /> Cancel
-                    </button>
-                  )}
+                      <button
+                        type="button"
+                        onClick={() => handleCancelOrder(order.id)}
+                        className="px-3 py-1.5 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 font-bold flex items-center gap-1 cursor-pointer"
+                      >
+                        <XCircle className="w-3.5 h-3.5" /> Cancel
+                      </button>
+                    )}
                   <button
                     type="button"
                     onClick={() => handleOpenTracking(order)}
@@ -488,9 +471,8 @@ export function CustomerOrdersSection() {
                   return (
                     <div key={step.key} className="flex items-center gap-2.5 text-xs">
                       <CheckCircle2
-                        className={`w-4 h-4 shrink-0 ${
-                          reached ? "text-emerald-600" : "text-gray-300"
-                        }`}
+                        className={`w-4 h-4 shrink-0 ${reached ? "text-emerald-600" : "text-gray-300"
+                          }`}
                       />
                       <span className={reached ? "font-bold text-gray-900" : "text-gray-400"}>
                         {step.label}
@@ -505,12 +487,6 @@ export function CustomerOrdersSection() {
                   <p className="font-bold text-emerald-950">
                     Delivery Partner: {trackedOrder.partnerName}
                   </p>
-                  {trackedPartnerLoc && (
-                    <p className="text-[11px] text-emerald-800">
-                      Live GPS: {trackedPartnerLoc.lat.toFixed(4)}, {trackedPartnerLoc.lng.toFixed(4)}{" "}
-                      (updated {new Date(trackedPartnerLoc.recordedAt).toLocaleTimeString()})
-                    </p>
-                  )}
                   {trackedDeliveryOtp && (
                     <p className="text-xs font-black text-emerald-950 pt-1">
                       Delivery OTP:{" "}
@@ -535,11 +511,10 @@ export function CustomerOrdersSection() {
                             key={star}
                             type="button"
                             onClick={() => setRatingValue(star)}
-                            className={`px-2.5 py-1 rounded-lg border font-bold cursor-pointer ${
-                              ratingValue >= star
-                                ? "bg-amber-400 border-amber-500 text-white"
-                                : "bg-white border-gray-200 text-gray-500"
-                            }`}
+                            className={`px-2.5 py-1 rounded-lg border font-bold cursor-pointer ${ratingValue >= star
+                              ? "bg-amber-400 border-amber-500 text-white"
+                              : "bg-white border-gray-200 text-gray-500"
+                              }`}
                           >
                             {star}★
                           </button>
@@ -562,29 +537,6 @@ export function CustomerOrdersSection() {
                       </button>
                     </>
                   )}
-                </div>
-              )}
-            </div>
-
-            {/* Persisted Backend Event Log */}
-            <div className="space-y-2">
-              <p className="text-[11px] font-black uppercase text-gray-400">
-                Persisted Order Timeline
-              </p>
-              {trackingLoading ? (
-                <p className="text-xs text-gray-500">Loading timeline...</p>
-              ) : trackedEvents.length === 0 ? (
-                <p className="text-xs text-gray-500">No events recorded yet.</p>
-              ) : (
-                <div className="space-y-2 border-l-2 border-rose-200 pl-3">
-                  {trackedEvents.map((ev) => (
-                    <div key={ev.id} className="text-xs">
-                      <p className="font-bold text-gray-900">{ev.message}</p>
-                      <p className="text-[10px] text-gray-400">
-                        {new Date(ev.createdAt).toLocaleString()}
-                      </p>
-                    </div>
-                  ))}
                 </div>
               )}
             </div>

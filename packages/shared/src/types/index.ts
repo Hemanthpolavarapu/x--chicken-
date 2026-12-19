@@ -1,3 +1,5 @@
+import type { DeliveryAssignmentStatus } from "./deliveryPartner";
+
 export const USER_ROLES = {
   ADMIN: "ADMIN",
   CUSTOMER: "CUSTOMER",
@@ -173,6 +175,7 @@ export interface VendorOrderDTO {
   partnerId?: string;
   partnerName?: string;
   partnerPhone?: string;
+  partnerAssignmentStatus?: DeliveryAssignmentStatus;
   vendorPickupVerified?: boolean;
   vendorPickupVerifiedAt?: string;
   deliveryDispatchStatus?: "NOT_READY" | "SEARCHING" | "OFFERED" | "ASSIGNED" | "FAILED";

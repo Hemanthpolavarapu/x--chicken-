@@ -467,21 +467,9 @@ export default function DeliveryPartnerApp() {
                 </form>
               )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  setLoading(true);
-                  void loadDashboard();
-                }}
-                className="w-full py-2 px-4 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Retry Session Check</span>
-              </button>
-
-              {(authError.status === 401 ||
-                (authError.status === 403 &&
-                  authError.message === "Insufficient permissions")) && (
+              {authError.status === 401 ||
+              (authError.status === 403 &&
+                authError.message === "Insufficient permissions") ? (
                 <p className="text-center text-xs text-gray-500">
                   New delivery partner?{" "}
                   <Link
@@ -491,6 +479,18 @@ export default function DeliveryPartnerApp() {
                     Create an account
                   </Link>
                 </p>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoading(true);
+                    void loadDashboard();
+                  }}
+                  className="w-full py-2 px-4 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Retry Session Check</span>
+                </button>
               )}
             </div>
           </div>

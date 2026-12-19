@@ -1,5 +1,10 @@
-import { USER_ROLES } from "@x-chicken/shared";
+import { ObjectId } from "mongodb";
+import { DeliveryAssignmentStatus, USER_ROLES } from "@x-chicken/shared";
 import { getCollection } from "@/database/client";
+import {
+  DELIVERY_COLLECTIONS,
+  DeliveryAssignmentDocument,
+} from "@/database/deliveryCollections";
 import {
   OrderDocument,
   PHASE3_COLLECTIONS,
@@ -83,6 +88,25 @@ export async function GET(request: Request) {
       "RETURN_REQUIRED",
     ]);
 
+    const assignmentIds = assignedOrders
+      .map((o) => o.deliveryAssignmentId)
+      .filter((id): id is ObjectId => Boolean(id));
+    const assignmentsCol = await getCollection<DeliveryAssignmentDocument>(
+      DELIVERY_COLLECTIONS.DELIVERY_ASSIGNMENTS
+    );
+    const assignments =
+      assignmentIds.length > 0
+        ? await assignmentsCol
+            .find(
+              { _id: { $in: assignmentIds } },
+              { projection: { _id: 1, status: 1 } }
+            )
+            .toArray()
+        : [];
+    const assignmentStatusMap = new Map<string, DeliveryAssignmentStatus>(
+      assignments.map((a) => [a._id!.toHexString(), a.status])
+    );
+
     const activeOrders: ReturnType<typeof toVendorOrderDTO>[] = [];
     const completedOrders: ReturnType<typeof toVendorOrderDTO>[] = [];
     let deliveredCount = 0;
@@ -90,10 +114,13 @@ export async function GET(request: Request) {
 
     // Single O(N) pass for active, completed, count, and revenue
     for (const o of assignedOrders) {
+      const assignmentStatus = o.deliveryAssignmentId
+        ? assignmentStatusMap.get(o.deliveryAssignmentId.toHexString())
+        : undefined;
       if (activeStatuses.has(o.status)) {
-        activeOrders.push(toVendorOrderDTO(o));
+        activeOrders.push(toVendorOrderDTO(o, assignmentStatus));
       } else if (o.status === "DELIVERED" || o.status === "CANCELLED" || o.status === "RETURNED") {
-        completedOrders.push(toVendorOrderDTO(o));
+        completedOrders.push(toVendorOrderDTO(o, assignmentStatus));
         if (o.status === "DELIVERED") {
           deliveredCount += 1;
           deliveredRevenue += o.totalAmount;

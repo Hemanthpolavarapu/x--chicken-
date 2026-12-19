@@ -29,7 +29,6 @@ import {
   Flame,
   Menu,
   LogOut,
-  Power,
   AlertCircle,
   Clock,
   RefreshCw,
@@ -110,7 +109,6 @@ export default function VendorDashboardPage() {
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [productSearch, setProductSearch] = useState("");
-  const [pickupVerifyInput, setPickupVerifyInput] = useState("");
   const [verifyingPickup, setVerifyingPickup] = useState(false);
 
   const productImages = useMemo(
@@ -473,8 +471,10 @@ export default function VendorDashboardPage() {
   };
 
   const handleVerifyPickup = async (order: VendorOrderDTO) => {
-    const submittedOrderNumber = (pickupVerifyInput.trim() || order.orderNumber).trim();
-    if (!submittedOrderNumber || verifyingPickup) return;
+    const partnerArrived =
+      order.partnerAssignmentStatus === "ARRIVED_AT_STORE" || order.status === "ARRIVED_AT_STORE";
+    const orderReady = order.status !== "ASSIGNED" && order.status !== "PREPARING";
+    if (verifyingPickup || !partnerArrived || !orderReady) return;
     setVerifyingPickup(true);
     try {
       const res = await apiRequest<{ order: VendorOrderDTO }>(
@@ -482,7 +482,6 @@ export default function VendorDashboardPage() {
         {
           method: "POST",
           body: JSON.stringify({
-            orderNumber: submittedOrderNumber,
             partnerId: order.partnerId,
           }),
         }
@@ -495,10 +494,9 @@ export default function VendorDashboardPage() {
             }
           : prev
       );
-      setPickupVerifyInput("");
-      showNotice(`Handover verified for ${order.orderNumber}! Partner can now pick up.`);
+      showNotice(`Handover confirmed for ${order.orderNumber}! Partner can now pick up.`);
     } catch (err) {
-      showNotice(err instanceof Error ? err.message : "Pickup verification failed.", true);
+      showNotice(err instanceof Error ? err.message : "Handover failed.", true);
     } finally {
       setVerifyingPickup(false);
     }
@@ -697,15 +695,31 @@ export default function VendorDashboardPage() {
 
           <div className="flex flex-wrap items-center gap-2.5">
             <button
+              type="button"
+              role="switch"
+              aria-checked={store.isOnline}
+              aria-label={store.isOnline ? "Store is Online, click to go Offline" : "Store is Offline, click to go Online"}
               onClick={() => handleToggleOnline(!store.isOnline)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition-colors ${
-                store.isOnline
-                  ? "bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700"
-                  : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50"
-              }`}
+              className="px-3 py-1.5 rounded-xl bg-white border border-gray-200 hover:bg-gray-50 flex items-center gap-2.5 cursor-pointer transition-colors"
             >
-              <Power className="w-3.5 h-3.5" />
-              <span>{store.isOnline ? "Online" : "Offline"}</span>
+              <span
+                className={`text-xs font-bold ${
+                  store.isOnline ? "text-emerald-700" : "text-gray-600"
+                }`}
+              >
+                {store.isOnline ? "Online" : "Offline"}
+              </span>
+              <span
+                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                  store.isOnline ? "bg-emerald-600" : "bg-gray-300"
+                }`}
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                    store.isOnline ? "translate-x-4.5" : "translate-x-1"
+                  }`}
+                />
+              </span>
             </button>
 
             <button
@@ -1195,34 +1209,49 @@ export default function VendorDashboardPage() {
                             >
                               {selectedOrder.vendorPickupVerified
                                 ? "HANDOVER VERIFIED"
-                                : selectedOrder.status === "ARRIVED_AT_STORE"
+                                : selectedOrder.partnerAssignmentStatus === "ARRIVED_AT_STORE" ||
+                                  selectedOrder.status === "ARRIVED_AT_STORE"
                                 ? "PARTNER AT STORE"
                                 : "AWAITING HANDOVER"}
                             </span>
                           </div>
 
                           {!selectedOrder.vendorPickupVerified &&
-                            (selectedOrder.status === "ASSIGNED_TO_PARTNER" ||
+                            (selectedOrder.status === "ASSIGNED" ||
+                              selectedOrder.status === "PREPARING" ||
+                              selectedOrder.status === "READY_FOR_PICKUP" ||
+                              selectedOrder.status === "ASSIGNED_TO_PARTNER" ||
                               selectedOrder.status === "PARTNER_ACCEPTED" ||
-                              selectedOrder.status === "ARRIVED_AT_STORE") && (
-                              <div className="flex flex-col sm:flex-row gap-2 pt-1">
-                                <input
-                                  type="text"
-                                  value={pickupVerifyInput}
-                                  onChange={(e) => setPickupVerifyInput(e.target.value)}
-                                  placeholder={`Enter Order ID (${selectedOrder.orderNumber}) to verify`}
-                                  className="flex-1 px-3 py-2 rounded-lg border border-blue-200 bg-white text-xs font-semibold"
-                                />
-                                <button
-                                  type="button"
-                                  disabled={verifyingPickup}
-                                  onClick={() => handleVerifyPickup(selectedOrder)}
-                                  className="px-4 py-2 rounded-lg bg-blue-900 hover:bg-blue-950 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
-                                >
-                                  {verifyingPickup ? "Verifying..." : "Verify Order ID & Handover"}
-                                </button>
-                              </div>
-                            )}
+                              selectedOrder.status === "ARRIVED_AT_STORE") && (() => {
+                              const partnerHasArrived =
+                                selectedOrder.partnerAssignmentStatus === "ARRIVED_AT_STORE" ||
+                                selectedOrder.status === "ARRIVED_AT_STORE";
+                              const isOrderReadyForHandover =
+                                selectedOrder.status !== "ASSIGNED" &&
+                                selectedOrder.status !== "PREPARING";
+                              const canHandover =
+                                !verifyingPickup && partnerHasArrived && isOrderReadyForHandover;
+
+                              return (
+                                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pt-1">
+                                  <span className="text-[11px] font-semibold text-blue-800">
+                                    {!partnerHasArrived
+                                      ? "Waiting for delivery partner to arrive at store."
+                                      : !isOrderReadyForHandover
+                                      ? "Partner is at store. Mark order Ready for Pickup to enable handover."
+                                      : "Delivery partner has arrived at store. Ready for handover."}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={!canHandover}
+                                    onClick={() => handleVerifyPickup(selectedOrder)}
+                                    className="px-4 py-2 rounded-lg bg-blue-900 hover:bg-blue-950 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold cursor-pointer"
+                                  >
+                                    {verifyingPickup ? "Handing over..." : "Handover Order"}
+                                  </button>
+                                </div>
+                              );
+                            })()}
                         </div>
                       )}
 

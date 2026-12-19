@@ -625,7 +625,13 @@ export async function getPartnerDashboardSummary(
     const offerStoreMap = new Map(offerStores.map((s) => [s._id!.toHexString(), s]));
     for (const offer of pendingOfferDocs) {
       const ord = offerOrderMap.get(offer.orderId.toHexString());
-      if (!ord || ord.status !== "READY_FOR_PICKUP" || ord.partnerId) continue;
+      if (
+        !ord ||
+        !["ASSIGNED", "PREPARING", "READY_FOR_PICKUP"].includes(ord.status) ||
+        ord.partnerId
+      ) {
+        continue;
+      }
       const st = offerStoreMap.get(offer.storeId.toHexString());
       pendingOffers.push(toDeliveryOfferDTO(offer, ord, st));
     }

@@ -1,6 +1,10 @@
 import { ObjectId } from "mongodb";
 import { OrderStatus, USER_ROLES, vendorOrderStatusSchema } from "@x-chicken/shared";
 import { getCollection } from "@/database/client";
+import {
+  DELIVERY_COLLECTIONS,
+  DeliveryAssignmentDocument,
+} from "@/database/deliveryCollections";
 import { OrderDocument, PHASE3_COLLECTIONS, StoreDocument } from "@/database/phase3Collections";
 import { ApiError, apiSuccess, handleApiError } from "@/lib/apiResponse";
 import { requireRole } from "@/middleware/auth";
@@ -118,7 +122,22 @@ export async function PATCH(
       });
     }
 
-    return applyCorsHeaders(request, apiSuccess({ order: toVendorOrderDTO(updated) }));
+    let partnerAssignmentStatus: DeliveryAssignmentDocument["status"] | undefined;
+    if (updated.deliveryAssignmentId) {
+      const assignmentsCol = await getCollection<DeliveryAssignmentDocument>(
+        DELIVERY_COLLECTIONS.DELIVERY_ASSIGNMENTS
+      );
+      const assignment = await assignmentsCol.findOne(
+        { _id: updated.deliveryAssignmentId },
+        { projection: { status: 1 } }
+      );
+      partnerAssignmentStatus = assignment?.status;
+    }
+
+    return applyCorsHeaders(
+      request,
+      apiSuccess({ order: toVendorOrderDTO(updated, partnerAssignmentStatus) })
+    );
   } catch (error) {
     return applyCorsHeaders(request, handleApiError(error));
   }

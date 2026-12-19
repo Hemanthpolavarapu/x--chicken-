@@ -147,7 +147,7 @@ export const partnerLocationUpdateSchema = z.object({
 });
 
 export const vendorPickupVerifySchema = z.object({
-  orderNumber: z.string().trim().min(3, "Order ID is required").max(60),
+  orderNumber: z.string().trim().min(3, "Order ID is required").max(60).optional().or(z.literal("")),
   partnerId: z.string().trim().optional(),
   notes: z.string().trim().max(250).optional(),
 });

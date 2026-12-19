@@ -225,9 +225,9 @@ export async function findEligiblePartnersForOrder(
   };
 }
 
-const PARTNER_DISPATCHABLE_STATUSES = ["ASSIGNED", "PREPARING", "READY_FOR_PICKUP"] as const;
+export const PARTNER_DISPATCHABLE_STATUSES = ["ASSIGNED", "PREPARING", "READY_FOR_PICKUP"] as const;
 
-function isPartnerDispatchableStatus(status: string): boolean {
+export function isPartnerDispatchableStatus(status: string): boolean {
   return (PARTNER_DISPATCHABLE_STATUSES as readonly string[]).includes(status);
 }
 
@@ -348,7 +348,11 @@ export async function dispatchDeliveryPartnerForOrder(orderId: ObjectId): Promis
   if (discovery.storeCellDisabled || discovery.candidates.length === 0) {
     await Promise.all([
       ordersCol.updateOne(
-        { _id: orderId, status: "READY_FOR_PICKUP", partnerId: { $exists: false } },
+        {
+          _id: orderId,
+          status: { $in: [...PARTNER_DISPATCHABLE_STATUSES] },
+          partnerId: { $exists: false },
+        },
         {
           $set: {
             deliveryDispatchStatus: discovery.storeCellDisabled ? "FAILED" : "SEARCHING",
@@ -473,7 +477,11 @@ export async function dispatchDeliveryPartnerForOrder(orderId: ObjectId): Promis
 
   await Promise.all([
     ordersCol.updateOne(
-      { _id: orderId, status: "READY_FOR_PICKUP", partnerId: { $exists: false } },
+      {
+        _id: orderId,
+        status: { $in: [...PARTNER_DISPATCHABLE_STATUSES] },
+        partnerId: { $exists: false },
+      },
       { $set: { deliveryDispatchStatus: "OFFERED", updatedAt: now } }
     ),
     dispatchAttemptsCol.insertOne({
@@ -591,7 +599,7 @@ export async function listActiveOffersForPartner(
   return offers
     .map((offer) => {
       const ord = orderMap.get(offer.orderId.toHexString());
-      if (!ord || ord.status !== "READY_FOR_PICKUP" || ord.partnerId) return null;
+      if (!ord || !isPartnerDispatchableStatus(ord.status) || ord.partnerId) return null;
       const store = storeMap.get(offer.storeId.toHexString());
       return toDeliveryOfferDTO(offer, ord, store);
     })
@@ -705,6 +713,8 @@ export async function acceptDeliveryOffer(input: {
   );
 
   const assignmentId = new ObjectId();
+  const shouldKeepVendorPrepStatus =
+    existingOrder.status === "ASSIGNED" || existingOrder.status === "PREPARING";
   const assignedOrder = await ordersCol.findOneAndUpdate(
     {
       _id: claimedOffer.orderId,
@@ -713,7 +723,7 @@ export async function acceptDeliveryOffer(input: {
     },
     {
       $set: {
-        status: "PARTNER_ACCEPTED",
+        ...(shouldKeepVendorPrepStatus ? {} : { status: "PARTNER_ACCEPTED" }),
         deliveryDispatchStatus: "ASSIGNED",
         partnerId: input.partner._id!,
         partnerName: input.partner.fullName,

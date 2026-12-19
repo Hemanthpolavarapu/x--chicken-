@@ -65,7 +65,7 @@ export async function transitionPartnerOrderStatus(input: {
   }
 
   const nextStatus = input.payload.status;
-  assertValidOrderTransition(order.status, nextStatus, USER_ROLES.DELIVERY_PARTNER, true);
+  assertValidOrderTransition(assignment.status, nextStatus, USER_ROLES.DELIVERY_PARTNER, true);
 
   const now = new Date();
   const orderSet: Record<string, unknown> = { status: nextStatus, updatedAt: now };
@@ -75,7 +75,17 @@ export async function transitionPartnerOrderStatus(input: {
 
   if (nextStatus === "ARRIVED_AT_STORE") {
     assignSet.arrivedAtStoreAt = now;
+    if (order.status === "ASSIGNED" || order.status === "PREPARING") {
+      delete orderSet.status;
+    }
   } else if (nextStatus === "PICKED_UP") {
+    if (order.status === "ASSIGNED" || order.status === "PREPARING") {
+      throw new ApiError(
+        "CONFLICT",
+        "Order is still being prepared by the store. Wait until it is ready for pickup.",
+        409
+      );
+    }
     if (!order.vendorPickupVerified && !assignment.vendorPickupVerified) {
       throw new ApiError(
         "CONFLICT",

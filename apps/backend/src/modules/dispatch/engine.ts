@@ -530,7 +530,7 @@ export async function acceptVendorOffer(input: {
     },
     {
       $set: {
-        status: "ASSIGNED",
+        status: "PREPARING",
         dispatchStatus: "ASSIGNED",
         vendorId: input.vendor._id!,
         storeId: input.store._id!,

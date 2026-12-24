@@ -5,7 +5,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Search,
-  ShoppingBag,
   User,
   X,
   Zap,
@@ -21,8 +20,6 @@ export function Navbar({ hideSearch = false }: { hideSearch?: boolean }) {
   const pathname = usePathname();
   const shouldHideSearch = hideSearch || pathname === "/account";
   const {
-    totalItems,
-    setIsCartOpen,
     searchQuery,
     setSearchQuery,
     isMounted,
@@ -94,7 +91,7 @@ export function Navbar({ hideSearch = false }: { hideSearch?: boolean }) {
             ) : null}
           </div>
 
-          {/* Right: Search Bar + Small Cart Icon */}
+          {/* Right: Search Bar + Account */}
           <div className="flex items-center gap-2.5 sm:gap-3 ml-auto">
             {/* Desktop Search Bar on right side */}
             {!shouldHideSearch && (
@@ -138,21 +135,6 @@ export function Navbar({ hideSearch = false }: { hideSearch?: boolean }) {
                 <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white" />
               )}
             </Link>
-
-            {/* Small Cart Icon Button ONLY */}
-            <button
-              suppressHydrationWarning
-              onClick={() => setIsCartOpen(true)}
-              className="relative w-10 h-10 rounded-xl bg-[#FFF0F2] hover:bg-[#D11243] text-[#D11243] hover:text-white border border-[#F9C4CE] hover:border-[#D11243] flex items-center justify-center transition-all cursor-pointer shrink-0 group"
-              aria-label="Cart"
-            >
-              <ShoppingBag className="w-5 h-5 transition-transform group-hover:scale-105" />
-              {isMounted && totalItems > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 bg-[#D11243] text-white text-[10px] font-black w-5 h-5 rounded-full flex items-center justify-center border-2 border-white shadow-xs">
-                  {totalItems}
-                </span>
-              )}
-            </button>
           </div>
         </div>
 

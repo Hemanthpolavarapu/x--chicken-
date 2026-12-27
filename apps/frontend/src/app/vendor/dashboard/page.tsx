@@ -15,7 +15,6 @@ import { PRODUCTS } from "@/data/products";
 import {
   LayoutDashboard,
   Package,
-  Boxes,
   BarChart3,
   Settings,
   Bell,
@@ -63,7 +62,7 @@ interface InventoryItem {
   isAvailable: boolean;
 }
 
-type SidebarNav = "orders" | "products" | "stock" | "reports" | "settings";
+type SidebarNav = "orders" | "products" | "reports" | "settings";
 type OrderTab = "new" | "preparing" | "ready" | "completed";
 
 function getGreeting(): string {
@@ -387,14 +386,18 @@ export default function VendorDashboardPage() {
       setOrdersData((prev) => {
         if (!prev) return prev;
         const remainingOffers = prev.incomingOffers.filter((o) => o.id !== offerId);
+        const alreadyInActive = prev.activeOrders.some((o) => o.id === res.order.id);
         return {
           ...prev,
           incomingOffers: remainingOffers,
-          activeOrders: [res.order, ...prev.activeOrders],
+          activeOrders: [
+            res.order,
+            ...prev.activeOrders.filter((o) => o.id !== res.order.id),
+          ],
           metrics: {
             ...prev.metrics,
             incomingCount: remainingOffers.length,
-            activeCount: prev.metrics.activeCount + 1,
+            activeCount: alreadyInActive ? prev.metrics.activeCount : prev.metrics.activeCount + 1,
           },
         };
       });
@@ -572,7 +575,6 @@ export default function VendorDashboardPage() {
       badge: incomingOffers.length > 0 ? incomingOffers.length : undefined,
     },
     { id: "products", label: "Products", icon: Package },
-    { id: "stock", label: "Stock", icon: Boxes },
     { id: "reports", label: "Reports", icon: BarChart3 },
     { id: "settings", label: "Store Settings", icon: Settings },
   ];
@@ -595,7 +597,7 @@ export default function VendorDashboardPage() {
 
       {/* Left Dark Maroon Sidebar */}
       <aside
-        className={`fixed lg:static inset-y-0 left-0 z-50 w-64 bg-[#5E0C1E] text-white flex flex-col justify-between transition-transform duration-200 ${
+        className={`fixed inset-y-0 left-0 z-50 w-64 bg-[#5E0C1E] text-white flex flex-col justify-between transition-transform duration-200 ${
           isMobileSidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
         }`}
       >
@@ -673,7 +675,7 @@ export default function VendorDashboardPage() {
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 min-w-0 flex flex-col">
+      <div className="flex-1 min-w-0 flex flex-col lg:pl-64">
         {/* Top Header */}
         <header className="px-4 sm:px-8 pt-6 pb-4 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
@@ -1256,15 +1258,8 @@ export default function VendorDashboardPage() {
                       )}
 
                       <div className="flex flex-wrap justify-end gap-2.5">
-                        {selectedOrder.status === "ASSIGNED" && (
-                          <button
-                            onClick={() => handleUpdateOrderStatus(selectedOrder.id, "PREPARING")}
-                            className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold cursor-pointer"
-                          >
-                            Start Preparing
-                          </button>
-                        )}
-                        {selectedOrder.status === "PREPARING" && (
+                        {(selectedOrder.status === "PREPARING" ||
+                          selectedOrder.status === "ASSIGNED") && (
                           <button
                             onClick={() =>
                               handleUpdateOrderStatus(selectedOrder.id, "READY_FOR_PICKUP")
@@ -1459,56 +1454,7 @@ export default function VendorDashboardPage() {
             </div>
           )}
 
-          {/* SECTION 3: STOCK */}
-          {activeNav === "stock" && (
-            <div className="bg-white rounded-2xl border border-gray-200 p-6 space-y-4">
-              <h2 className="font-black text-base">Store Inventory &amp; Stock Control</h2>
-              {inventory.length === 0 ? (
-                <p className="text-xs text-gray-500 py-8 text-center">No inventory records.</p>
-              ) : (
-                <div className="divide-y divide-gray-100">
-                  {inventory.map((item) => (
-                    <div
-                      key={item.id}
-                      className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
-                    >
-                      <div>
-                        <p className="font-bold text-gray-900">
-                          {item.productName}{" "}
-                          <span className="text-gray-500 font-normal">({item.variantLabel})</span>
-                        </p>
-                        <p className="text-gray-500">
-                          Current Stock: <strong>{item.stockQty}</strong> packs
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() =>
-                            handleUpdateInventory(
-                              item,
-                              Math.max(0, item.stockQty - 5),
-                              item.isAvailable
-                            )
-                          }
-                          className="px-3 py-1.5 rounded-xl border border-gray-200 hover:bg-gray-100 font-bold cursor-pointer"
-                        >
-                          -5
-                        </button>
-                        <button
-                          onClick={() => handleUpdateInventory(item, item.stockQty + 5, true)}
-                          className="px-3 py-1.5 rounded-xl border border-gray-200 hover:bg-gray-100 font-bold cursor-pointer"
-                        >
-                          +5
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* SECTION 4: REPORTS */}
+          {/* SECTION 3: REPORTS */}
           {activeNav === "reports" && (
             <div className="space-y-5">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

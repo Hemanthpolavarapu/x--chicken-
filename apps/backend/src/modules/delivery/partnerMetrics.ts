@@ -14,7 +14,7 @@ import type {
 } from "@/database/deliveryCollections";
 import type { OrderDocument, StoreDocument } from "@/database/phase3Collections";
 
-export const MAX_STORED_GPS_ACCURACY_METERS = 200;
+export const MAX_STORED_GPS_ACCURACY_METERS = 500;
 
 export function getIstDateKey(date = new Date()): string {
   const istMs = date.getTime() + 330 * 60 * 1000;
@@ -89,26 +89,26 @@ export function toDeliveryPartnerDTO(doc: DeliveryPartnerDocument): DeliveryPart
     h3Resolution: doc.h3Resolution,
     ...(doc.bankAccount
       ? {
-          bankAccount: {
-            accountHolderName: doc.bankAccount.accountHolderName,
-            bankName: doc.bankAccount.bankName,
-            maskedAccountNumber: doc.bankAccount.maskedAccountNumber,
-            ifscCode: doc.bankAccount.ifscCode,
-            upiId: doc.bankAccount.upiId,
-            isVerified: doc.bankAccount.isVerified,
-          },
-        }
+        bankAccount: {
+          accountHolderName: doc.bankAccount.accountHolderName,
+          bankName: doc.bankAccount.bankName,
+          maskedAccountNumber: doc.bankAccount.maskedAccountNumber,
+          ifscCode: doc.bankAccount.ifscCode,
+          upiId: doc.bankAccount.upiId,
+          isVerified: doc.bankAccount.isVerified,
+        },
+      }
       : {}),
     ...(doc.currentLocation && doc.lastLocationAt
       ? {
-          lastLocation: {
-            lat: doc.currentLocation.coordinates[1],
-            lng: doc.currentLocation.coordinates[0],
-            accuracyMeters: doc.lastLocationAccuracyMeters,
-            h3CellId: doc.h3CellId,
-            recordedAt: doc.lastLocationAt.toISOString(),
-          },
-        }
+        lastLocation: {
+          lat: doc.currentLocation.coordinates[1],
+          lng: doc.currentLocation.coordinates[0],
+          accuracyMeters: doc.lastLocationAccuracyMeters,
+          h3CellId: doc.h3CellId,
+          recordedAt: doc.lastLocationAt.toISOString(),
+        },
+      }
       : {}),
     createdAt: doc.createdAt.toISOString(),
     updatedAt: doc.updatedAt.toISOString(),
@@ -196,9 +196,9 @@ export function toDeliveryAssignmentDTO(
     storePhone: store?.contactPhone ?? "",
     storeCoordinates: store
       ? {
-          lat: store.location.coordinates[1],
-          lng: store.location.coordinates[0],
-        }
+        lat: store.location.coordinates[1],
+        lng: store.location.coordinates[0],
+      }
       : { lat: 0, lng: 0 },
     storeH3CellId: assignment.storeH3CellId ?? order.storeH3CellId ?? store?.h3CellId,
     customerH3CellId: revealed ? assignment.customerH3CellId ?? order.customerH3CellId : undefined,
@@ -222,11 +222,11 @@ export function toDeliveryAssignmentDTO(
     customerPincode: order.deliveryAddress.pincode,
     ...(revealed
       ? {
-          customerCoordinates: {
-            lat: order.deliveryAddress.location.coordinates[1],
-            lng: order.deliveryAddress.location.coordinates[0],
-          },
-        }
+        customerCoordinates: {
+          lat: order.deliveryAddress.location.coordinates[1],
+          lng: order.deliveryAddress.location.coordinates[0],
+        },
+      }
       : {}),
     items: order.items.map((item) => ({
       name: item.name,
@@ -269,9 +269,9 @@ export function toDeliveryOfferDTO(
     storeAddress: store ? `${store.addressLine}, ${store.city} - ${store.pincode}` : "",
     storeCoordinates: store
       ? {
-          lat: store.location.coordinates[1],
-          lng: store.location.coordinates[0],
-        }
+        lat: store.location.coordinates[1],
+        lng: store.location.coordinates[0],
+      }
       : { lat: 0, lng: 0 },
     storeH3CellId: offer.storeH3CellId ?? order.storeH3CellId ?? store?.h3CellId,
     h3Resolution: offer.h3Resolution,

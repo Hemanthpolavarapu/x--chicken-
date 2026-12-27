@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
+import { usePathname } from "next/navigation";
 import { Product, CartItem, ProductVariant } from "@/types";
 import { apiRequest } from "@/lib/apiClient";
 import { reverseGeocode } from "@/lib/geolocation";
@@ -115,7 +116,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     } catch {
       setDeliveryEligibility({
         ...DEFAULT_ELIGIBILITY,
-        checked: true,
+        checked: false,
         loading: false,
       });
     }
@@ -192,9 +193,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const lastGpsCoordsRef = useRef<{ lat: number; lng: number } | null>(null);
 
-  // Keep live GPS location updated when customer uses GPS or has granted geolocation permission
+  // Customer screens own GPS so the global watcher cannot overwrite pin edits.
+  const pathname = usePathname();
+  const customerScreen = ["/", "/shop", "/about", "/checkout", "/login", "/register", "/account", "/orders"].includes(pathname) || pathname.startsWith("/product/");
   useEffect(() => {
-    if (!isMounted || typeof window === "undefined" || !("geolocation" in navigator)) {
+    if (customerScreen || !isMounted || typeof window === "undefined" || !("geolocation" in navigator)) {
       return;
     }
 
@@ -272,7 +275,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         navigator.geolocation.clearWatch(watchId);
       }
     };
-  }, [isMounted, deliveryLocation?.source, deliveryLocation === null, setDeliveryLocation]);
+  }, [customerScreen, isMounted, deliveryLocation?.source, deliveryLocation === null, setDeliveryLocation]);
 
   const setPromoCode = (code: string) => {
     setPromoCodeState(code);

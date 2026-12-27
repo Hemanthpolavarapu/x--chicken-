@@ -1,196 +1,128 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import {
-  MapPin,
-  X,
-  Navigation,
-  Zap,
-  AlertCircle,
-  CheckCircle2,
-  Edit3,
-} from "lucide-react";
+import React, { useEffect, useEffectEvent, useRef, useState } from "react";
+import { MapPin, X, Navigation, AlertCircle } from "lucide-react";
 import { useCart } from "@/context/CartContext";
-import { apiRequest } from "@/lib/apiClient";
+
 import { reverseGeocode } from "@/lib/geolocation";
+import { locateCustomer, MAX_AUTO_ACCURACY } from "./customerGps";
 import { InteractivePinMap } from "./InteractivePinMap";
 
 interface LocationModalProps {
   isOpen: boolean;
   onClose: () => void;
-  isFirstVisitPrompt?: boolean;
+  autoLocate?: boolean;
 }
 
-export function LocationModal({
-  isOpen,
+export function LocationModal(props: LocationModalProps) {
+  return props.isOpen ? <LocationPicker {...props} /> : null;
+}
+
+function LocationPicker({
+  autoLocate = false,
   onClose,
-  isFirstVisitPrompt = false,
 }: LocationModalProps) {
   const { deliveryLocation, setDeliveryLocation } = useCart();
 
-  const [mode, setMode] = useState<"prompt" | "picker">(
-    isFirstVisitPrompt ? "prompt" : "picker"
-  );
-  const [detecting, setDetecting] = useState(false);
+  const [detecting, setDetecting] = useState(autoLocate);
+  const requestId = useRef(0);
+  const cancelGps = useRef<(() => void) | undefined>(undefined);
+  const [accuracy, setAccuracy] = useState<number | null>(null);
+  const [resolving, setResolving] = useState(false);
   const [geoError, setGeoError] = useState<string | null>(null);
 
   const [pinCoords, setPinCoords] = useState<{ lat: number; lng: number }>(() =>
-    deliveryLocation?.lat != null && deliveryLocation?.lng != null
+    !autoLocate && deliveryLocation?.lat != null && deliveryLocation?.lng != null
       ? { lat: deliveryLocation.lat, lng: deliveryLocation.lng }
-      : { lat: 17.4435, lng: 78.3772 }
+      : { lat: 22.5, lng: 79 }
   );
   const [hasChosenCoords, setHasChosenCoords] = useState<boolean>(
-    deliveryLocation?.lat != null && deliveryLocation?.lng != null
+    !autoLocate && deliveryLocation?.lat != null && deliveryLocation?.lng != null
   );
-  const [addressLine, setAddressLine] = useState(deliveryLocation?.addressLine || "");
-  const [area, setArea] = useState(deliveryLocation?.area || "");
-  const [city, setCity] = useState(deliveryLocation?.city || "");
-  const [pincode, setPincode] = useState(deliveryLocation?.pincode || "");
+  const [addressLine, setAddressLine] = useState(autoLocate ? "" : deliveryLocation?.addressLine || "");
+  const [area, setArea] = useState(autoLocate ? "" : deliveryLocation?.area || "");
+  const [city, setCity] = useState(autoLocate ? "" : deliveryLocation?.city || "");
+  const [pincode, setPincode] = useState(autoLocate ? "" : deliveryLocation?.pincode || "");
   const [source, setSource] = useState<"gps" | "pin" | "manual">(
-    deliveryLocation?.source || "manual"
+    autoLocate ? "manual" : deliveryLocation?.source || "manual"
   );
-  const [previewEligibility, setPreviewEligibility] = useState<{
-    checked: boolean;
-    eligible: boolean;
-    express15MinEligible: boolean;
-    nearestDistanceKm: number | null;
-    estimatedMins: number | null;
-  }>({
-    checked: false,
-    eligible: false,
-    express15MinEligible: false,
-    nearestDistanceKm: null,
-    estimatedMins: null,
-  });
+  const needsPin = accuracy !== null && accuracy > MAX_AUTO_ACCURACY;
+  const cancelLookup = () => {
+    requestId.current++;
+    cancelGps.current?.();
+    setDetecting(false);
+    setResolving(false);
+  };
 
-  useEffect(() => {
-    if (isOpen) {
-      setMode(isFirstVisitPrompt ? "prompt" : "picker");
-      setGeoError(null);
-      if (deliveryLocation?.lat != null && deliveryLocation?.lng != null) {
-        setPinCoords({ lat: deliveryLocation.lat, lng: deliveryLocation.lng });
-        setHasChosenCoords(true);
+  const selectPoint = async (coords: { lat: number; lng: number }, metres?: number) => {
+    cancelLookup();
+    const request = requestId.current;
+    setHasChosenCoords(true);
+    setPinCoords(coords);
+    setAccuracy(metres ?? null);
+    setSource(metres === undefined ? "pin" : "gps");
+    setGeoError(null);
+    setResolving(true);
+    setAddressLine("");
+    setArea("");
+    setCity("");
+    setPincode("");
+    const geo = await reverseGeocode(coords.lat, coords.lng);
+    if (request !== requestId.current) return;
+    setAddressLine(geo.addressLine);
+    setArea(geo.area);
+    setCity(geo.city);
+    setPincode(geo.pincode);
+    setResolving(false);
+  };
+
+  const startGps = () => {
+    const request = requestId.current;
+    cancelGps.current = locateCustomer(result => {
+      if (request !== requestId.current) return;
+      setDetecting(false);
+      if (typeof result === "string") {
+        setAccuracy(null);
+        setHasChosenCoords(false);
+        setGeoError(result === "denied"
+          ? "Location permission denied. Choose a delivery pin on the map."
+          : "No fresh reading available. Please choose a delivery pin.");
+        return;
       }
-      setAddressLine(deliveryLocation?.addressLine || "");
-      setArea(deliveryLocation?.area || "");
-      setCity(deliveryLocation?.city || "");
-      setPincode(deliveryLocation?.pincode || "");
-    }
-  }, [isOpen, isFirstVisitPrompt, deliveryLocation]);
-
-  useEffect(() => {
-    if (!isOpen || !hasChosenCoords) return;
-    let active = true;
-    apiRequest<{
-      eligible: boolean;
-      express15MinEligible: boolean;
-      nearestDistanceKm: number | null;
-      estimatedMins: number | null;
-    }>(
-      `/api/v1/delivery/eligibility?lat=${encodeURIComponent(
-        pinCoords.lat
-      )}&lng=${encodeURIComponent(pinCoords.lng)}`
-    )
-      .then((res) => {
-        if (active) setPreviewEligibility({ ...res, checked: true });
-      })
-      .catch(() => {
-        if (active) {
-          setPreviewEligibility({
-            checked: true,
-            eligible: false,
-            express15MinEligible: false,
-            nearestDistanceKm: null,
-            estimatedMins: null,
-          });
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [isOpen, hasChosenCoords, pinCoords.lat, pinCoords.lng]);
-
-  if (!isOpen) return null;
-
-  const markPromptDecision = (decision: string) => {
-    try {
-      localStorage.setItem("xchicken_location_prompted", decision);
-    } catch {}
+      void selectPoint({ lat: result.latitude, lng: result.longitude }, result.accuracy);
+    }, coords => {
+      if (request !== requestId.current) return;
+      setPinCoords({ lat: coords.latitude, lng: coords.longitude });
+      setAccuracy(coords.accuracy);
+      setHasChosenCoords(true);
+    });
   };
 
   const handleRequestBrowserLocation = () => {
+    cancelLookup();
     setGeoError(null);
-    if (!navigator.geolocation) {
-      setGeoError("Browser geolocation is unavailable. Please pin or enter your address manually.");
-      markPromptDecision("unavailable");
-      setMode("picker");
-      return;
-    }
-
     setDetecting(true);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const lat = Number(pos.coords.latitude.toFixed(6));
-        const lng = Number(pos.coords.longitude.toFixed(6));
-        markPromptDecision("granted");
-        setPinCoords({ lat, lng });
-        setHasChosenCoords(true);
-        setSource("gps");
-        setMode("picker");
-
-        const geo = await reverseGeocode(lat, lng);
-        setAddressLine(geo.addressLine);
-        setArea(geo.area);
-        if (geo.city) setCity(geo.city);
-        if (geo.pincode) setPincode(geo.pincode);
-        setDeliveryLocation({
-          addressLine: geo.addressLine,
-          area: geo.area,
-          city: geo.city,
-          pincode: geo.pincode,
-          lat,
-          lng,
-          source: "gps",
-        });
-        setDetecting(false);
-      },
-      (err) => {
-        setDetecting(false);
-        markPromptDecision(err.code === err.PERMISSION_DENIED ? "denied" : "error");
-        setGeoError(
-          err.code === err.PERMISSION_DENIED
-            ? "Location permission denied. You can pin your location on the map or enter your address manually."
-            : "Could not detect GPS location. Please pin or enter your address manually."
-        );
-        setMode("picker");
-      },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
-    );
+    setAccuracy(null);
+    setHasChosenCoords(false);
+    startGps();
   };
 
-  const handleDenyPermission = () => {
-    markPromptDecision("denied");
-    setMode("picker");
-  };
-
-  const handlePinChange = async (coords: { lat: number; lng: number }) => {
-    setPinCoords(coords);
-    setHasChosenCoords(true);
-    setSource("pin");
-    const geo = await reverseGeocode(coords.lat, coords.lng);
-    setAddressLine(geo.addressLine);
-    setArea(geo.area);
-    if (geo.city) setCity(geo.city);
-    if (geo.pincode) setPincode(geo.pincode);
-  };
+  const requestInitialPosition = useEffectEvent(startGps);
+  useEffect(() => {
+    if (autoLocate) requestInitialPosition();
+    return () => {
+      requestId.current++;
+      cancelGps.current?.();
+    };
+  }, [autoLocate]);
 
   const handleConfirmLocation = (e: React.FormEvent) => {
     e.preventDefault();
+    if (detecting || resolving || needsPin) return;
     if (!addressLine.trim() && !area.trim()) {
       setGeoError("Please enter your delivery address or select a pin on the map.");
       return;
     }
-    markPromptDecision("set");
     setDeliveryLocation({
       addressLine: addressLine.trim() || area.trim(),
       area: area.trim() || addressLine.trim(),
@@ -213,52 +145,21 @@ export function LocationModal({
             </div>
             <div>
               <h3 className="font-black text-gray-900 text-base">
-                {mode === "prompt" ? "Allow X-Chicken to access your location?" : "Select Delivery Location"}
+                Select Delivery Location
               </h3>
               <p className="text-[11px] text-gray-600">
-                Used to check delivery availability and find the nearest fresh store
+                Check the pin before confirming your delivery address.
               </p>
             </div>
           </div>
           <button
-            onClick={() => {
-              if (mode === "prompt") markPromptDecision("dismissed");
-              onClose();
-            }}
+            onClick={onClose}
             className="p-2 text-gray-400 hover:text-gray-700 rounded-full hover:bg-gray-200/50 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {mode === "prompt" ? (
-          <div className="p-6 space-y-5">
-            <p className="text-xs text-gray-600 leading-relaxed">
-              Share your device location so X-Chicken can detect your delivery address, verify{" "}
-              <strong>Express 15-min delivery</strong> eligibility, and route orders to the
-              nearest open store.
-            </p>
-            <div className="flex flex-col sm:flex-row gap-3">
-              <button
-                type="button"
-                onClick={handleRequestBrowserLocation}
-                disabled={detecting}
-                className="flex-1 bg-[#D11243] hover:bg-[#B00E37] disabled:opacity-50 text-white py-3 px-4 rounded-xl font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Navigation className="w-4 h-4" />
-                <span>{detecting ? "Detecting Location..." : "Allow Location"}</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleDenyPermission}
-                className="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-800 py-3 px-4 rounded-xl font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Edit3 className="w-4 h-4" />
-                <span>Enter Manually Instead</span>
-              </button>
-            </div>
-          </div>
-        ) : (
           <form onSubmit={handleConfirmLocation} className="p-5 space-y-4 overflow-y-auto">
             {geoError && (
               <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold flex items-center gap-2">
@@ -282,47 +183,19 @@ export function LocationModal({
               </span>
             </div>
 
-            <InteractivePinMap
+            <p role="status" className="text-xs text-gray-700">
+              {detecting ? (accuracy === null ? "Finding your current location…" : "Refining the pin… You can adjust it now.") : resolving ? "Finding the address…" : accuracy != null
+                ? `Estimated accuracy ±${Math.ceil(accuracy)} m. ${needsPin ? "Approximate only. Move the pin to your entrance before confirming." : "Check the pin before confirming."}`
+                : !hasChosenCoords ? "Map preview only. Tap your delivery point or use GPS." : ""}
+            </p>
+            {(!detecting || accuracy !== null) && <InteractivePinMap
+              key={hasChosenCoords ? "pin" : "overview"}
+              overview={!hasChosenCoords}
               lat={pinCoords.lat}
               lng={pinCoords.lng}
-              onChange={handlePinChange}
+              onChange={coords => void selectPoint(coords)}
               heightClass="h-52"
-            />
-
-            {hasChosenCoords && previewEligibility.checked && (
-              <div
-                className={`p-3 rounded-xl border text-xs font-semibold flex items-center gap-2 ${
-                  previewEligibility.express15MinEligible
-                    ? "bg-emerald-50 border-emerald-200 text-emerald-800"
-                    : previewEligibility.eligible
-                    ? "bg-blue-50 border-blue-200 text-blue-800"
-                    : "bg-red-50 border-red-200 text-red-700"
-                }`}
-              >
-                {previewEligibility.express15MinEligible ? (
-                  <>
-                    <Zap className="w-4 h-4 fill-current shrink-0" />
-                    <span>
-                      Express 15-min delivery available! (~{previewEligibility.estimatedMins} mins,{" "}
-                      {previewEligibility.nearestDistanceKm} km away)
-                    </span>
-                  </>
-                ) : previewEligibility.eligible ? (
-                  <>
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>
-                      Delivery available in ~{previewEligibility.estimatedMins} mins (
-                      {previewEligibility.nearestDistanceKm} km from nearest store).
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <AlertCircle className="w-4 h-4 shrink-0" />
-                    <span>No open X-Chicken store currently covers this pinned location.</span>
-                  </>
-                )}
-              </div>
-            )}
+            />}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div className="sm:col-span-2">
@@ -332,6 +205,7 @@ export function LocationModal({
                 <input
                   type="text"
                   required
+                  disabled={detecting || resolving}
                   value={addressLine}
                   onChange={(e) => {
                     const val = e.target.value;
@@ -348,8 +222,9 @@ export function LocationModal({
                 <label className="block font-bold text-gray-700 mb-1">City</label>
                 <input
                   type="text"
+                  disabled={detecting || resolving}
                   value={city}
-                  onChange={(e) => setCity(e.target.value)}
+                  onChange={(e) => { setCity(e.target.value); setSource("manual"); }}
                   placeholder="City"
                   className="w-full px-3 py-2 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-[#D11243]"
                 />
@@ -360,8 +235,9 @@ export function LocationModal({
                 <input
                   type="text"
                   maxLength={6}
+                  disabled={detecting || resolving}
                   value={pincode}
-                  onChange={(e) => setPincode(e.target.value.replace(/\D/g, ""))}
+                  onChange={(e) => { setPincode(e.target.value.replace(/\D/g, "")); setSource("manual"); }}
                   placeholder="6-digit pincode"
                   className="w-full px-3 py-2 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-[#D11243]"
                 />
@@ -370,12 +246,12 @@ export function LocationModal({
 
             <button
               type="submit"
-              className="w-full bg-[#D11243] hover:bg-[#B00E37] text-white py-3 rounded-xl font-bold text-xs cursor-pointer"
+              disabled={detecting || resolving || needsPin}
+              className="disabled:opacity-50 w-full bg-[#D11243] hover:bg-[#B00E37] text-white py-3 rounded-xl font-bold text-xs cursor-pointer"
             >
-              Confirm Delivery Location
+              {needsPin ? "Adjust the pin to continue" : "Confirm Delivery Location"}
             </button>
           </form>
-        )}
       </div>
     </div>
   );

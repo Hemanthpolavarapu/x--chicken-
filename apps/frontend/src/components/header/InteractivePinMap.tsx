@@ -7,6 +7,7 @@ interface InteractivePinMapProps {
   lat: number;
   lng: number;
   onChange: (coords: { lat: number; lng: number }) => void;
+  overview?: boolean;
   heightClass?: string;
 }
 
@@ -14,13 +15,14 @@ export function InteractivePinMap({
   lat,
   lng,
   onChange,
+  overview = false,
   heightClass = "h-56",
 }: InteractivePinMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<LType.Map | null>(null);
   const markerRef = useRef<LType.Marker | null>(null);
   const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
+  useEffect(() => { onChangeRef.current = onChange; }, [onChange]);
 
   useEffect(() => {
     let active = true;
@@ -42,7 +44,7 @@ export function InteractivePinMap({
 
       mapInstance = L.map(containerRef.current, {
         center: [lat, lng],
-        zoom: 15,
+        zoom: overview ? 4 : 16,
         zoomControl: true,
       });
 
@@ -59,7 +61,9 @@ export function InteractivePinMap({
       });
 
       const marker = L.marker([lat, lng], {
-        draggable: true,
+        opacity: overview ? 0 : 1,
+        interactive: !overview,
+        draggable: !overview,
         icon: pinIcon,
       }).addTo(mapInstance);
 
